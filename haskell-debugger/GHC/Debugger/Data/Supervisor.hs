@@ -38,6 +38,7 @@ import Data.IORef
 import qualified Data.Set as Set
 import Data.Unique
 import System.Mem.Weak (deRefWeak)
+import GHC.Conc.Sync
 
 ------------------------------------------------------------------------
 -- Types
@@ -57,16 +58,16 @@ data Supervisor = Supervisor
   }
 
 -- | Thrown to the parent when a 'Propagate' child fails.
-data ChildFailed = ChildFailed Unique ThreadId SomeException
+data ChildFailed = ChildFailed Unique ThreadId (Maybe String) SomeException
 
 instance Show ChildFailed where
-  show (ChildFailed _ t e) = "ChildFailed " ++ show t ++ " " ++ show e
+  show (ChildFailed _ t lbl e) = "ChildFailed " ++ show t ++ " " ++ maybe "" (\ l -> show l ++ " ") lbl ++ show e
 
 instance Exception ChildFailed where
   toException   = asyncExceptionToException
   fromException = asyncExceptionFromException
-  displayException (ChildFailed _ t e) =
-    "supervised thread " ++ show t ++ " failed: " ++ displayException e
+  displayException (ChildFailed _ t lbl e) =
+    "supervised thread " ++ show (t,lbl) ++ " failed: " ++ displayException e
 
 -- | Thrown to supervised threads on shutdown. Never propagated by the
 -- supervisor that sent it.
@@ -111,7 +112,7 @@ shutdown sup graceMicros = do
         waitDoneWorkers
       -- interruptible atomic block: only resilient to ChildFailed and SupervisorShutdown exceptions
       loop = atomically waitDone `catches`
-       [ Handler $ \cf@(ChildFailed u _ _) -> do
+       [ Handler $ \cf@(ChildFailed u _ _ _) -> do
          when (u /= supId sup) $
            modifyIORef' foreignFailure (<|> Just (toException cf))
          loop
@@ -221,8 +222,9 @@ propagate sup tid e = do
     s <- readTVar (stopping sup)
     unless s $ modifyTVar' (inFlight sup) (+ 1)
     pure (not s)
-  when go $
-    throwTo (parent sup) (ChildFailed (supId sup) tid e)
+  when go $ do
+    lbl <- threadLabel tid
+    throwTo (parent sup) (ChildFailed (supId sup) tid lbl e)
       `finally` atomically (modifyTVar' (inFlight sup) (subtract 1))
 
 isOwnShutdown :: Supervisor -> SomeException -> Bool
