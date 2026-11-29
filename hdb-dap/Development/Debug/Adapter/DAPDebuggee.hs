@@ -40,7 +40,7 @@ import Development.Debug.Adapter.Handles
 import Development.Debug.Session.Setup
 import Development.Debug.Adapter.Proxy
 import Network.Socket
-  ( Socket, AddrInfo(..), AddrInfoFlag(..), SocketType(Stream), Family(AF_UNSPEC), SocketOption(ReuseAddr)
+  ( Socket, AddrInfo(..), AddrInfoFlag(..), SocketType(Stream), SocketOption(ReuseAddr)
   , defaultHints, getAddrInfo, openSocket, setSocketOption, withFdSocket, setCloseOnExecIfNeeded, setSockOptValue
   , bind, listen, maxListenQueue, socketPort, close )
 import qualified Data.List.NonEmpty as NE
@@ -168,15 +168,13 @@ internalInTerminalDAPD l hdbProg = liftIO $ do
       -- input/output from the user terminal to the debugger+debuggee shared process
       (sendRunProxyInTerminal hdbProg serverPort $ HM.singleton sessionFileEnvVar $ T.pack tempfile)
 
--- | Open a socket on an available port
+-- | Open a socket on an available port of the loopback interface
 openSocketAvailablePort :: IO Socket
 openSocketAvailablePort = do
-  let hints = defaultHints { addrFlags = [AI_NUMERICHOST, AI_NUMERICSERV] ++ [AI_PASSIVE]  -- For wildcard IP (0.0.0.0 or ::)
-                            , addrSocketType = Stream
-
-                        , addrFamily = AF_UNSPEC    -- Allow IPv4 or IPv6
-                        }
-  addr <- NE.head <$> getAddrInfo (Just hints) Nothing (Just "0")
+  let hints = defaultHints { addrFlags = [AI_NUMERICHOST, AI_NUMERICSERV]
+                           , addrSocketType = Stream
+                           }
+  addr <- NE.head <$> getAddrInfo (Just hints) (Just "127.0.0.1") (Just "0")
   openTCPServerSocketFixed addr
   where
     openTCPServerSocketFixed addr = do
