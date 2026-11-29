@@ -1,5 +1,11 @@
 # Revision history for haskell-debugger
 
+## Unreleased
+
+* The DAP server listens on 127.0.0.1 instead of 0.0.0.0 by default, so
+  other machines cannot connect to it. Set `DAP_HOST=0.0.0.0` to get the old
+  behavior.
+
 ## 0.15.0.0 -- 2026-11-23
 
 * Added AI Policy to README

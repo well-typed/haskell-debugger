@@ -57,7 +57,7 @@ import GHC.Debugger.Data.Supervisor
 getConfig :: Int -> IO ServerConfig
 getConfig port = do
   let
-    hostDefault = "0.0.0.0"
+    hostDefault = "127.0.0.1"
     portDefault = port
     capabilities = Capabilities
       { supportsConfigurationDoneRequest      = True
