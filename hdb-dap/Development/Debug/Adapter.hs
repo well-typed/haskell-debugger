@@ -34,6 +34,7 @@ deriving newtype instance MonadCatch (Adaptor a b)
 data DebugAdaptorState = DAS
       { syncRequests  :: MVar D.Command
       , syncResponses :: MVar D.Response
+      , debuggerThreadClosed :: MVar String
       , nextFreshId   :: !Int
       , breakpointMap :: Map.Map GHC.InternalBreakpointId BreakpointSet
       , stackFrameMap :: IM.IntMap StackFrameIx
