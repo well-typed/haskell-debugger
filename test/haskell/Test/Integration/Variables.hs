@@ -11,7 +11,7 @@ import Test.Tasty.HUnit
 #ifdef mingw32_HOST_OS
 import Test.Tasty.ExpectedFailure
 #endif
-import DAP (Variable, variableValue)
+import DAP (Variable, variableValue, evaluateResponseResult)
 import GHC.Debugger.Runtime.FFIInspect (stack_bco_frame_selftest)
 
 variableTests :: TestTree
@@ -35,6 +35,7 @@ variableTests =
     , testCase "hdv in-memory with containers (issue #47d)" hdvContainersMemTest
     , testCase "hdv in-memory with text (issue #47e)" hdvTextMemTest
     , testCase "force thunk in IntMap value persists (issue #47f)" thunkIntMapTest
+    , testCase "forcing a variable that throws keeps the session (issue #405)" forceThrowsTest
     , testGroup "variables from earlier stack frames (issue #160)"
       [ testCase "multiple stack frames" stackFramesTest
       , testCase "RetBCO waiting for unboxed tuple" stackFramesUnboxedTupleTest
@@ -350,6 +351,23 @@ thunkIntMapTest =
       locals2 <- fetchLocalVars
       ac2 <- expandVar (locals2 % "action")
       (ac2 % "1") @==? "5050"
+      disconnect
+
+-- | Forcing a lazy variable whose evaluation throws an exception shows the
+-- exception as the value. The debug session continues.
+forceThrowsTest :: Assertion
+forceThrowsTest =
+  withTestDAPServer "test/integration/T405" [] $ \test_dir server ->
+    withTestDAPServerClient server $ do
+      let cfg = mkLaunchConfig test_dir "Main.hs"
+      hitBreakpointWith cfg 7
+      locals <- fetchLocalVars
+      x <- forceLazy (locals % "x")
+      liftIO $ assertBool ("Expected the exception as the value, but got " ++ show (variableValue x))
+        ("<exception: boom" `T.isPrefixOf` variableValue x)
+      -- The session is still alive.
+      res <- evaluateAtBreak "1 + 1"
+      liftIO $ assertEqual "evaluate after the exception" "2" (evaluateResponseResult res)
       disconnect
 
 stackFramesTest :: Assertion
