@@ -17,6 +17,7 @@ module GHC.Debugger.Stopped
 import Data.Function
 import Control.Monad
 import Control.Monad.Reader
+import qualified Control.Exception as E
 import Data.IORef
 import qualified Data.List as L
 
@@ -309,11 +310,25 @@ getVariables threadId frameIx vk = do
           -- It is a "lazy" DAP variable: our reply can ONLY include
           -- this single variable.
 
-          term' <- seqTerm hsc_env term & liftIO
+          r <- E.try (seqTerm hsc_env term) & liftIO
 
-          vi <- termToVarInfo fam_envs key term'
-
-          return (ForcedVariable vi)
+          case r of
+            Right term' -> do
+              vi <- termToVarInfo fam_envs key term'
+              return (ForcedVariable vi)
+            Left (e :: E.SomeException)
+              | Just (_ :: E.SomeAsyncException) <- E.fromException e ->
+                  E.throwIO e & liftIO
+              | otherwise -> do
+                  -- Forcing the thunk threw an exception in the debuggee.
+                  -- Show the exception as the value, as 'evaluate' does,
+                  -- and keep the debug session alive.
+                  vi <- termToVarInfo fam_envs key term
+                  return (ForcedVariable vi
+                    { varValue = "<exception: " ++ show e ++ ">"
+                    , isThunk = False
+                    , varRef = NoVariables
+                    })
 
         -- (VARR)(c)
         _ -> do
