@@ -38,7 +38,6 @@ import GHC.Debugger.Interface.Messages (SourceSpan (..), ExceptionInfo (..), Abs
 import GHC.Debugger.Runtime.Interpreter.Types
 import Control.Exception.Context
 import Data.Typeable
-#if MIN_VERSION_ghc(9,15,0)
 import GHC.Debugger.Interface.Messages (srcLocToSourceSpan, DbgStackFrameBCOArgs(..))
 import Data.Maybe
 import Control.Exception.Backtrace
@@ -46,7 +45,6 @@ import GHC.Exception
 import qualified GHC.Stack.CloneStack as Stack
 import qualified GHC.Stack.Decode.Experimental as Stack
 import qualified GHC.Exception.Backtrace.Experimental as Backtrace
-#endif
 import qualified GHC.Debugger.Runtime.Internal as Internal
 import qualified GHC.Debugger.Runtime.FFIInspect as FFIInspect
 
@@ -172,7 +170,7 @@ lookupBCOBreakpoint Heap.BCOClosure{..}
     mod_name <- literalString info_mod_name_ix
     mod_id   <- literalString info_mod_id_ix
     pure $ Just $ evalBreakpointToId EvalBreakpoint
-#if MIN_VERSION_ghc(9,15,0)
+#if MIN_VERSION_ghc(10,0,0)
       { eb_info_mod      = utf8EncodeShortByteString mod_name
 #else
       { eb_info_mod      = mod_name
@@ -231,7 +229,6 @@ exceptionInfo prefix se'@(SomeException exc) =
     contextText | null rendered = Nothing
                 | otherwise     = Just rendered
 
-#if MIN_VERSION_ghc(9,15,0)
     exceptionContextLocation =
       let fromCallStack cs = case listToMaybe (getCallStack cs) of
             Just (_, loc) -> Just (srcLocToSourceSpan prefix loc)
@@ -243,9 +240,6 @@ exceptionInfo prefix se'@(SomeException exc) =
              Just cs -> fromCallStack cs
              Nothing -> Nothing
            [] -> Nothing
-#else
-    exceptionContextLocation = Nothing {- btrHasCallstack not available -}
-#endif
 
 --------------------------------------------------------------------------------
 -- * Binary for custom commands

@@ -201,8 +201,8 @@ library
     if !os(windows)
         build-depends: unix >= 2.8.6 && < 2.9,
 
-    if impl(ghc>=10.1)
-        -- from 10.1, we have much fewer stg_ctoi_t<N>_info hardcoded frames
+    if impl(ghc>=9.14.2)
+        -- from 9.14.2, we have much fewer stg_ctoi_t<N>_info hardcoded frames
         cc-options: -DFEW_TUPLE_FRAMES
 
     if flag(testing)

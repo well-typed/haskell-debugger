@@ -15,8 +15,8 @@ module Development.Debug.Adapter.Proxy
   , sendRunProxyInTerminal
   ) where
 
-#if !MIN_VERSION_ghc(9,15,0)
--- no longer needs to be imported in 9.15
+#if !MIN_VERSION_ghc(10,0,0)
+-- no longer needs to be imported in 10.0
 import GHC.Conc.Sync (labelThread)
 #endif
 

@@ -192,7 +192,7 @@ doDownsweep reuse_mg = do
     dflags <- hsc_dflags <$> getSession
     let ghc_errs = fmap GhcDriverMessage (unionManyMessages errs_base)
     liftIO $ printMessages logger (initPrintConfig dflags) (initDiagOpts dflags) ghc_errs
-#if MIN_VERSION_ghc(9,15,0)
+#if MIN_VERSION_ghc(10,0,0)
     throwErrors (initSourceErrorContext dflags) ghc_errs
 #else
     throwErrors ghc_errs

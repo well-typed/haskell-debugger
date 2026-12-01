@@ -46,7 +46,7 @@ getExceptionInfo req_tid = GHC.getResumeContext >>= \case
 -- into our 'ExceptionInfo' structure.
 exceptionInfoFromContext :: ForeignRef SomeException -> Debugger (Maybe ExceptionInfo)
 exceptionInfoFromContext excRef = do
-#if MIN_VERSION_ghc(9,15,0)
+#if MIN_VERSION_ghc(9,14,2)
   Just <$> Debuggee.collectExceptionInfo excRef
 #else
   Debuggee.collectExceptionInfo excRef

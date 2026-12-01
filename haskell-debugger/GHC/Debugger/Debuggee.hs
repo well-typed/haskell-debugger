@@ -46,7 +46,7 @@ import System.IO (hGetLine, IOMode(..), openFile, Handle)
 import qualified GHC.Linker.Loader as Loader
 import GHC.Stack.Annotation
 import GHC.Platform.Ways
-#if MIN_VERSION_ghc(9,15,0)
+#if MIN_VERSION_ghc(9,14,2)
 import GHC.Data.FastString.Env (emptyFsEnv)
 #endif
 import GHC.Debugger.Utils.Orphans () -- bring orphan instances to everything which uses `Debugger`
@@ -124,7 +124,7 @@ mkExternalInterpreterSubProcessSetup std_in std_out std_err putHandles _l dflags
                 , create_group = True
                 -- Override executable path
                 -- See Note [Custom external interpreter]
-#if MIN_VERSION_ghc(9,15,0)
+#if MIN_VERSION_ghc(10,0,0)
 #else
                 , cmdspec = case cmdspec cp of
                     ShellCommand (words -> ws) -> ShellCommand $ unwords $ getPgmI dflags : drop 1 ws
@@ -189,7 +189,7 @@ extInterpFromListeningSocket sock0 = do
       lookup_cache <- mkInterpSymbolCache
       s            <- newMVar $ InterpRunning inst
       loader       <- Loader.uninitializedLoader
-#if MIN_VERSION_ghc(9,15,0)
+#if MIN_VERSION_ghc(9,14,2)
       fs_cache     <- newMVar emptyFsEnv
       return (Interp (ExternalInterp (ExtIServ (ExtInterpState conf s))) loader lookup_cache fs_cache)
 #else

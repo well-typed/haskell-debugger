@@ -81,7 +81,7 @@ seqTerm hsc_env term = do
     unit_env = hsc_unit_env hsc_env
   case term of
     Suspension{val, ty} -> do
-#if MIN_VERSION_ghc(9,15,0)
+#if MIN_VERSION_ghc(10,0,0)
       r <- GHCi.seqHValue interp unit_env (hsc_logger hsc_env) val
 #else
       r <- GHCi.seqHValue interp unit_env val

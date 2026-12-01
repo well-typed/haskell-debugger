@@ -10,8 +10,8 @@
 -- | TODO: This module should be called Launch.
 module Development.Debug.Adapter.DAPDebuggee where
 
-#if !MIN_VERSION_ghc(9,15,0)
--- no longer needs to be imported from here in 9.15
+#if !MIN_VERSION_ghc(10,0,0)
+-- no longer needs to be imported from here in 10.0
 import GHC.Conc.Sync (labelThread)
 #endif
 
