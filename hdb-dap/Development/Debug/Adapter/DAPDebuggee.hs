@@ -39,7 +39,11 @@ import DAP
 import Development.Debug.Adapter.Handles
 import Development.Debug.Session.Setup
 import Development.Debug.Adapter.Proxy
-import Network.Socket (socketPort, close)
+import Network.Socket
+  ( Socket, AddrInfo(..), AddrInfoFlag(..), SocketType(Stream), Family(AF_UNSPEC), SocketOption(ReuseAddr)
+  , defaultHints, getAddrInfo, openSocket, setSocketOption, withFdSocket, setCloseOnExecIfNeeded, setSockOptValue
+  , bind, listen, maxListenQueue, socketPort, close )
+import qualified Data.List.NonEmpty as NE
 import GHC.Debugger.Debuggee as Debugger
 import GHC.Debugger.Utils (forwardHandleToLogger)
 import qualified Data.HashMap.Strict as HM
@@ -163,6 +167,30 @@ internalInTerminalDAPD l hdbProg = liftIO $ do
       -- `hdb proxy` attached to the user's terminal. The proxy forwards
       -- input/output from the user terminal to the debugger+debuggee shared process
       (sendRunProxyInTerminal hdbProg serverPort $ HM.singleton sessionFileEnvVar $ T.pack tempfile)
+
+-- | Open a socket on an available port
+openSocketAvailablePort :: IO Socket
+openSocketAvailablePort = do
+  let hints = defaultHints { addrFlags = [AI_NUMERICHOST, AI_NUMERICSERV] ++ [AI_PASSIVE]  -- For wildcard IP (0.0.0.0 or ::)
+                            , addrSocketType = Stream
+
+                        , addrFamily = AF_UNSPEC    -- Allow IPv4 or IPv6
+                        }
+  addr <- NE.head <$> getAddrInfo (Just hints) Nothing (Just "0")
+  openTCPServerSocketFixed addr
+  where
+    openTCPServerSocketFixed addr = do
+      bracketOnError (openSocket addr) Network.Socket.close $ \ sock -> do
+      setSocketOption sock ReuseAddr 1
+      -- openTCPServerSocket from network-run includes this commented out snippet which causes test failures ("runInTerminal: proxy forwards stdin correctly") on macOS.
+      -- #if !defined(openbsd_HOST_OS)
+      --   when (addrFamily addr == AF_INET6) $ setSocketOption sock IPv6Only 1
+      -- #endif
+      mapM_ (uncurry $ setSockOptValue sock) []
+      withFdSocket sock setCloseOnExecIfNeeded
+      bind sock $ addrAddress addr
+      listen sock maxListenQueue
+      return sock
 
 sessionFileEnvVar :: T.Text
 sessionFileEnvVar = "SESSIONFILE"

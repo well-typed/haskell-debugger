@@ -13,7 +13,6 @@ module Development.Debug.Adapter.Proxy
   ( mkServerSideHdbProxy
   , runInTerminalHdbProxy
   , sendRunProxyInTerminal
-  , openSocketAvailablePort
   ) where
 
 #if !MIN_VERSION_ghc(9,15,0)
@@ -31,7 +30,6 @@ import System.FilePath
 import Control.Exception.Base
 import Control.Monad
 import Control.Concurrent
-import qualified Data.List.NonEmpty as NE
 
 import qualified Data.Text as T
 import Network.Socket hiding (Debug)
@@ -130,30 +128,6 @@ labelMe :: String -> IO ()
 labelMe name = do
     tid <- myThreadId
     labelThread tid name
-
--- | Open a socket on an available port
-openSocketAvailablePort :: IO Socket
-openSocketAvailablePort = do
-  let hints = defaultHints { addrFlags = [AI_NUMERICHOST, AI_NUMERICSERV] ++ [AI_PASSIVE]  -- For wildcard IP (0.0.0.0 or ::)
-                            , addrSocketType = Stream
-
-                        , addrFamily = AF_UNSPEC    -- Allow IPv4 or IPv6
-                        }
-  addr <- NE.head <$> getAddrInfo (Just hints) Nothing (Just "0")
-  openTCPServerSocketFixed addr
-  where
-    openTCPServerSocketFixed addr = do
-      bracketOnError (openSocket addr) Network.Socket.close $ \ sock -> do
-      setSocketOption sock ReuseAddr 1
-      -- openTCPServerSocket from network-run includes this commented out snippet which causes test failures ("runInTerminal: proxy forwards stdin correctly") on macOS.
-      -- #if !defined(openbsd_HOST_OS)
-      --   when (addrFamily addr == AF_INET6) $ setSocketOption sock IPv6Only 1
-      -- #endif
-      mapM_ (uncurry $ setSockOptValue sock) []
-      withFdSocket sock setCloseOnExecIfNeeded
-      bind sock $ addrAddress addr
-      listen sock maxListenQueue
-      return sock
 
 -- | The proxy code running on the terminal in which the @hdb proxy@ process is launched.
 --
