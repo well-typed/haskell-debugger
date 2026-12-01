@@ -2,10 +2,10 @@
 module GHC.Debugger.Runtime.Term
   ( obtainTerm
   , seqTerm
-  , deepseqTerm
   ) where
 
 import Control.Monad.Reader
+import GHCi.Message (SerializableException(..), EvalResult(..))
 
 import GHC
 import GHC.Utils.Outputable
@@ -16,7 +16,6 @@ import GHC.Debugger.Runtime.Term.Key
 import GHC.Debugger.Monad
 import GHC.Plugins
 import qualified GHC.Runtime.Interpreter as GHCi
-import GHC.Runtime.Interpreter (fromEvalResult)
 
 -- | Obtain the runtime 'Term' from a 'TermKey'.
 --
@@ -74,7 +73,7 @@ defaultDepth =  2
 -- | Evaluate a suspended Term to WHNF.
 --
 -- Used in @'getVariables'@ to reply to a variable introspection request.
-seqTerm :: HscEnv -> Term -> IO Term
+seqTerm :: HscEnv -> Term -> IO (Either SerializableException Term)
 seqTerm hsc_env term = do
   let
     interp = hscInterp hsc_env
@@ -86,24 +85,13 @@ seqTerm hsc_env term = do
 #else
       r <- GHCi.seqHValue interp unit_env val
 #endif
-      () <- fromEvalResult r
-      let
-        forceThunks = False {- whether to force the thunk subterms -}
-        forceDepth  = defaultDepth
-      cvObtainTerm hsc_env forceDepth forceThunks ty val
-    NewtypeWrap{wrapped_term} -> do
-      wrapped_term' <- seqTerm hsc_env wrapped_term
-      return term{wrapped_term=wrapped_term'}
-    _ -> return term
-
--- | Evaluate a Term to NF
-deepseqTerm :: HscEnv -> Term -> IO Term
-deepseqTerm hsc_env t = case t of
-  Suspension{}   -> do t' <- seqTerm hsc_env t
-                       deepseqTerm hsc_env t'
-  Term{subTerms} -> do subTerms' <- mapM (deepseqTerm hsc_env) subTerms
-                       return t{subTerms = subTerms'}
-  NewtypeWrap{wrapped_term}
-                 -> do wrapped_term' <- deepseqTerm hsc_env wrapped_term
-                       return t{wrapped_term = wrapped_term'}
-  _              -> do seqTerm hsc_env t
+      case r of
+        EvalSuccess () ->
+          let forceThunks = False {- whether to force the thunk subterms -}
+              forceDepth  = defaultDepth
+           in Right <$> cvObtainTerm hsc_env forceDepth forceThunks ty val
+        EvalException err -> pure (Left err)
+    NewtypeWrap{wrapped_term} ->
+      fmap (\wt' -> term{wrapped_term=wt'}) <$>
+        seqTerm hsc_env wrapped_term
+    _ -> return (Right term)

@@ -20,6 +20,8 @@ import Control.Monad.Reader
 import Data.IORef
 import qualified Data.List as L
 
+import GHCi.Message (fromSerializableException)
+
 import GHC
 import GHC.Types.Unique.FM
 import GHC.Types.Name.Occurrence (sizeOccEnv)
@@ -309,11 +311,19 @@ getVariables threadId frameIx vk = do
           -- It is a "lazy" DAP variable: our reply can ONLY include
           -- this single variable.
 
-          term' <- seqTerm hsc_env term & liftIO
+          seqTerm hsc_env term & liftIO >>= \case
+            Left exc -> do
+              -- Seq-ing this variable threw an exception
+              vi <- termToVarInfo fam_envs key term{-unforced term-}
+              return $ ForcedVariable vi
+                { varValue = "<exception: " ++ show (fromSerializableException exc) ++ ">"
+                , isThunk = False
+                , varRef = NoVariables
+                }
 
-          vi <- termToVarInfo fam_envs key term'
-
-          return (ForcedVariable vi)
+            Right term' -> do
+              vi <- termToVarInfo fam_envs key term'
+              return (ForcedVariable vi)
 
         -- (VARR)(c)
         _ -> do
