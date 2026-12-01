@@ -62,7 +62,7 @@ import System.Posix.Signals
 import System.Timeout (timeout)
 import GHC.Debugger.Data.Supervisor
 
-#if MIN_VERSION_ghc(9,15,0)
+#if MIN_VERSION_ghc(9,14,2)
 import GHC.Debugger.Runtime.Interpreter.Custom (dbgInterpCmdHandler)
 #endif
 

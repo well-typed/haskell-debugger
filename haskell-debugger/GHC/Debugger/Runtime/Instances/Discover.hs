@@ -123,7 +123,7 @@ findDebugViewInstance needle_ty = do
           hsc_env $ do
 
         -- Types used by DebugView.
-#if MIN_VERSION_ghc(10,1,0)
+#if MIN_VERSION_ghc(9,14,2)
         let lookupTyConName occ = greName <$> lookupTypeOccRn occ
 #else
         let lookupTyConName occ = lookupTypeOccRn occ

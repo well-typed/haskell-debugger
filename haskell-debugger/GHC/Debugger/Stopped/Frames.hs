@@ -39,8 +39,10 @@ import qualified GHC.Utils.Logger as GHC
 import qualified GHC.Core.TyCo.Ppr as GHC
 import qualified GHC.Runtime.Heap.Inspect as GHC
 import GHCi.RemoteTypes (ForeignRef)
-#if MIN_VERSION_ghc(9,14,2)
+#if MIN_VERSION_ghc(10,0,0)
 import GHC.Linker.Types
+#endif
+#if MIN_VERSION_ghc(9,14,2)
 import qualified GHC.Debugger.Runtime.Interpreter as Debuggee
 #else
 import qualified GHC.Debugger.Runtime.Interpreter.Legacy as Debuggee
@@ -146,7 +148,7 @@ bindForeignHValues hsc_env mbVals = do
 
   let fhvs = hvalues
   Loader.extendLoadedEnv interp
-#if MIN_VERSION_ghc(9,14,2)
+#if MIN_VERSION_ghc(10,0,0)
       modifyHomePackageBytecodeState
 #endif
       (zip names fhvs)
@@ -157,7 +159,7 @@ bindForeignHValues hsc_env mbVals = do
         free_tvs = GHC.tyCoVarsOfTypesWellScoped (map idType ids)
 
       us <- GHC.mkSplitUniqSupply
-#if MIN_VERSION_ghc(9,14,2)
+#if MIN_VERSION_ghc(10,0,0)
               GHC.BcoTag
 #else
               'b'

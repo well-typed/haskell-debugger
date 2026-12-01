@@ -45,7 +45,7 @@ module GHC.Debugger.Session (
   )
   where
 
-#if MIN_VERSION_ghc(9,14,2)
+#if MIN_VERSION_ghc(10,0,0)
 import Data.Function ((&))
 #endif
 import Control.Applicative ((<|>))
@@ -80,7 +80,7 @@ import GHC.Utils.Monad as GHC
 import GHC.Unit.Home.Graph
 import GHC.Unit.Home.PackageTable
 import GHC.Unit.Env
-#if MIN_VERSION_ghc(10,1,0)
+#if MIN_VERSION_ghc(9,14,2)
 import GHC.Unit.External.Index (UnitIndexCache)
 #endif
 import GHC.Unit.Types
@@ -200,7 +200,7 @@ createHomeUnitGraph logger _uenv unitDflags = do
 
   unitEnvList <- flip traverse unitDflags $ \ dflags -> do
     let uid = homeUnitId_ dflags
-#if MIN_VERSION_ghc(10,1,0)
+#if MIN_VERSION_ghc(9,14,2)
     hue <- setupNewHomeUnitEnv home_units logger dflags (ue_uic _uenv)
 #else
     hue <- setupNewHomeUnitEnv home_units logger dflags Nothing
@@ -229,7 +229,7 @@ fixHomeUnitsDynFlagsForIIDecl = do
 --   The actual dependencies are specified by the @packageFlags@ in the @DynFlags@ argument.
 setupNewHomeUnitEnv
   :: Set UnitId -> GHC.Logger -> DynFlags
-#if MIN_VERSION_ghc(10,1,0)
+#if MIN_VERSION_ghc(9,14,2)
   -> UnitIndexCache
 #else
   -> Maybe [GHC.UnitDatabase UnitId]
@@ -237,7 +237,7 @@ setupNewHomeUnitEnv
   -> IO HomeUnitEnv
 setupNewHomeUnitEnv hug_keys logger dflags cached_dbs = do
   emptyHpt <- emptyHomePackageTable
-#if MIN_VERSION_ghc(10,1,0)
+#if MIN_VERSION_ghc(9,14,2)
   (unit_state,home_unit,mconstants) <- State.initUnits logger dflags cached_dbs hug_keys
   updated_dflags <- GHC.updatePlatformConstants dflags mconstants
   pure $ mkHomeUnitEnv unit_state updated_dflags emptyHpt (Just home_unit)
@@ -288,7 +288,7 @@ addInteractiveGhcDebuggerUnit exposed env = do
             (fmap (packageDBFlags . homeUnitEnv_dflags) (Foldable.toList initial_home_graph))
         }
 
-#if MIN_VERSION_ghc(10,1,0)
+#if MIN_VERSION_ghc(9,14,2)
     setupNewHomeUnitEnv (allUnits initial_home_graph) (hsc_logger env) interactiveDynFlags (hscUIC env)
 #else
     let cached_unit_dbs = concat . catMaybes . fmap homeUnitEnv_unit_dbs $ Foldable.toList initial_home_graph
@@ -658,7 +658,7 @@ setCacheDirs CacheDirs{..} flags = flags
   { hiDir = Just hiCacheDir
   , hieDir = Just hieCacheDir
   , objectDir = Just objCacheDir
-#if MIN_VERSION_ghc(9,14,2)
+#if MIN_VERSION_ghc(10,0,0)
   , bytecodeDir = Just byteCodeCacheDir
 #endif
   }
@@ -675,11 +675,11 @@ makeDynFlagsDirsAbsolute rootDir df0 =
 makeDynFlagsAbsoluteOverall :: FilePath -> DynFlags -> DynFlags
 makeDynFlagsAbsoluteOverall rootDir df0 = makeDynFlagsDirsAbsolute rootDir $ makeDynFlagsAbsolute rootDir df0
 
--- | If the compiler supports `.gbc` files (>= 9.14.2), then persist these
+-- | If the compiler supports `.gbc` files (>= 10.0), then persist these
 -- artefacts to disk.
 enableByteCodeGeneration :: DynFlags -> DynFlags
 enableByteCodeGeneration dflags =
-#if MIN_VERSION_ghc(9,14,2)
+#if MIN_VERSION_ghc(10,0,0)
   dflags
     & flip gopt_unset Opt_ByteCodeAndObjectCode
     & flip gopt_set Opt_ByteCode
@@ -692,7 +692,7 @@ enableByteCodeGeneration dflags =
 setBytecodeBackend :: DynFlags -> DynFlags
 setBytecodeBackend dflags = dflags
   {
-#if MIN_VERSION_ghc(9,14,2)
+#if MIN_VERSION_ghc(10,0,0)
   backend = GHC.bytecodeBackend
 #else
   backend = GHC.interpreterBackend
@@ -766,7 +766,7 @@ dropEnd i xs
     where f (a:as) (_:bs) = a : f as bs
           f _ _ = []
 
-#if !MIN_VERSION_ghc(10,1,0)
+#if !MIN_VERSION_ghc(9,14,2)
 deriving instance Ord PkgDbRef
 deriving instance Ord PackageDBFlag
 #endif

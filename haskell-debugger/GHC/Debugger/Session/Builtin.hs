@@ -44,7 +44,7 @@ module GHC.Debugger.Session.Builtin
 import Data.FileEmbed
 import Data.Function
 import Data.Time
-#if !MIN_VERSION_ghc(10,1,0)
+#if !MIN_VERSION_ghc(9,14,2)
 import Data.Maybe
 import qualified Data.Foldable as Foldable
 #endif
@@ -239,13 +239,13 @@ addInMemoryUnit uid (PackageName pkgName) base_uids initialDynFlags = do
         }
         & flip gopt_unset Opt_HideAllPackages
         & flip gopt_unset Opt_InsertBreakpoints
-#if MIN_VERSION_ghc(9,14,2)
+#if MIN_VERSION_ghc(10,0,0)
         -- In memory modules should not write .hi nor .gbc files.
         & flip gopt_unset Opt_WriteByteCode
         & flip gopt_unset Opt_WriteInterface
 #endif
   hsc_env <- getSession
-#if MIN_VERSION_ghc(10,1,0)
+#if MIN_VERSION_ghc(9,14,2)
   (unit_state,home_unit,mconstants) <- liftIO $ State.initUnits (hsc_logger hsc_env) imhdv_dflags (hscUIC hsc_env) $ HUG.allUnits $ hsc_HUG $ hsc_env
 #else
   let cached_unit_dbs = concat . catMaybes . fmap HUG.homeUnitEnv_unit_dbs $ Foldable.toList (hsc_HUG hsc_env)
@@ -259,7 +259,7 @@ addInMemoryUnit uid (PackageName pkgName) base_uids initialDynFlags = do
       & hscUpdateHUG (\hug ->
           let hdv_hue = HUG.HomeUnitEnv
                { HUG.homeUnitEnv_units = unit_state
-#if !MIN_VERSION_ghc(10,1,0)
+#if !MIN_VERSION_ghc(9,14,2)
                , HUG.homeUnitEnv_unit_dbs = Just dbs
 #endif
                , HUG.homeUnitEnv_dflags = updated_dflags
