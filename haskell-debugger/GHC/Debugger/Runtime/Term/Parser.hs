@@ -136,7 +136,7 @@ seqTermP :: HasCallStack => TermParser a -> TermParser a
 seqTermP term_parser = do
   t <- anyTerm
   hsc_env <- liftDebugger $ getSession
-  focus (liftIO $ seqTerm hsc_env t)
+  focus (liftIO $ either (fail . show) pure =<< seqTerm hsc_env t)
         term_parser
 
 -- | If a term is a suspension, make sure that it's a thunk and not just that we
