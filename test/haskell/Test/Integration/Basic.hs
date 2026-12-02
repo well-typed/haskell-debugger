@@ -32,6 +32,7 @@ basicTests =
             [ testCase "report error on missing entryFile" reportMissingEntryFile
             , testCase "minimal configuration with just entryFile" minimalConfig
             , testCase "accepts internalInterpreter launch option" internalInterpreterOption
+            , testCase "prints its port at verbosity 0" portAtLowestVerbosity
             ]
         ]
     , testGroup "Multi-module standalone (no cabal/hie.yaml)"
@@ -110,6 +111,15 @@ internalInterpreterOption =
       let cfg = (mkLaunchConfig test_dir "Main.hs")
             { lcInternalInterpreter = Just True } -- TODO: Automatically run all tests with internal interpreter too?
       hitBreakpointWith cfg 6
+      disconnect
+
+-- | The tests read the server port from the server output, so @hdb server@
+-- must print it at every verbosity, also at the lowest one.
+portAtLowestVerbosity :: Assertion
+portAtLowestVerbosity =
+  withTestDAPServer "test/integration/simple" ["--verbosity", "0"] $ \test_dir server ->
+    withTestDAPServerClient server $ do
+      hitBreakpointWith (mkLaunchConfig test_dir "Main.hs") 6
       disconnect
 
 -- | Two-module standalone project (no cabal, no hie.yaml): set a breakpoint in
