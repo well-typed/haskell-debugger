@@ -75,6 +75,7 @@ Change them accordingly.
 You can also run the debugger as a server on a specific port by executing `hdb server --port 12345`.
 To connect VSCode to this server, add the field `"debugServer": 12345` to your `launch.json` configuration.
 (Listens on `127.0.0.1` by default, use `DAP_HOST=<ip addr>` to bind at a different address)
+With `--port 0`, the OS chooses a free port, and `hdb` prints it in the line `DAP server listening on port <port>`.
 
 To run the debugger, simply hit the green run button.
 See the Features section below for what is currently supported.
