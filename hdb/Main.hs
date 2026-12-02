@@ -22,7 +22,7 @@ import System.IO
   , BufferMode(..)
   , Handle
 
-  , IOMode(ReadWriteMode)
+  , IOMode(..)
   )
 import qualified Data.Text as T
 import qualified Data.Text.IO as T
@@ -116,8 +116,13 @@ main = handleSigTermTopLevel $ do
         l <- mainLogger hdbOpts.verbosity stdout
         runInTerminalHdbProxy (contramap RunProxyClientLog l) port `onConnectionError` throwIO NoHostServer
     HdbExternalInterpreter{writeFd, readFd} -> labelEIMain $ flip withStubbornAsync wait $ do
+#if MIN_VERSION_ghc(10,1,0)
+      inh  <- GHCi.readGhcHandle ReadMode (show readFd)
+      outh <- GHCi.readGhcHandle WriteMode (show writeFd)
+#else
       inh  <- GHCi.readGhcHandle (show readFd)
       outh <- GHCi.readGhcHandle (show writeFd)
+#endif
       runExternalInterpreterServer inh outh hdbOpts.verbosity
     HdbExternalInterpreterPort{port} -> labelEIMain $ flip withStubbornAsync wait $ handleNoHostServer $ do
       pid <- getCurrentPid
@@ -137,11 +142,19 @@ main = handleSigTermTopLevel $ do
     runExternalInterpreterServer inh outh verbosity = do
       mid <- myThreadId
       labelThread mid "Ext. Interpreter Server"
+#if defined(GHC_HAS_MULTITHREADED_DBG)
+      GHCi.ignoreInterrupts
+#else
       GHCi.installSignalHandlers
+#endif
       pipe <- GHCi.mkPipeFromHandles inh outh
       let verbose = verbosity <= Info -- Debug || Info
+#if defined(GHC_HAS_MULTITHREADED_DBG)
+      GHCi.servWithCustom verbose hook pipe dbgInterpCmdHandler
+#else
       uninterruptibleMask $ \restore -> do
         GHCi.servWithCustom verbose hook pipe restore dbgInterpCmdHandler
+#endif
       where hook = return -- empty hook
         -- we cannot allow any async exceptions while communicating, because
         -- we will lose sync in the protocol, hence uninterruptibleMask.

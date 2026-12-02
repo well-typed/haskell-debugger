@@ -192,7 +192,7 @@ scriptEvalThread logger runConf debugExecutionArgs ghcs dbgBackend gi = do
         [replPrintName] <- GHC.runDecls "replPrintDef x = runScript _script_eval_env (replPrint x)"
 
         GHC.modifySession $ \hsc_env ->
-          hsc_env {GHC.hsc_IC = GHCi.setInteractivePrintName (GHC.hsc_IC hsc_env) replPrintName}
+          hsc_env {GHC.hsc_IC = GHCi.setInteractivePrintName (GHC.hsc_IC hsc_env) (GHC.getName replPrintName)}
 
       liftIO $ do
         tid <- myThreadId

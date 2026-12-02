@@ -33,14 +33,14 @@ import Prelude hiding (mod)
 import System.Posix.Signals
 #endif
 import qualified Data.List.NonEmpty as NonEmpty
-import System.Process (terminateProcess, interruptProcessGroupOf, getPid, ProcessHandle)
+import System.Process (terminateProcess, getPid, ProcessHandle)
+import System.Process (interruptProcessGroupOf)
 import System.Timeout (timeout)
 import System.IO.Error (isEOFError, isResourceVanishedError)
 import Control.Exception
 
 import qualified GHC.Conc.Sync as C
 import GHC hiding (runGhc)
-import GHC.Runtime.Interpreter.Types
 import GHC.Driver.Config.Diagnostic
 import GHC.Driver.Config.Logger
 import GHC.Driver.DynFlags as GHC
@@ -301,6 +301,7 @@ preservingThreadLabel m = do
         pure x
 
 
+#if !defined(GHC_HAS_MULTITHREADED_DBG)
 -- | Runs action in a separate thread so current thread is interruptible even if
 -- the action uses `uninterruptibleMask`.
 interruptible :: Debugger a -> Debugger a
@@ -313,6 +314,7 @@ interruptible m = Debugger $ ReaderT $ \ st -> Ghc $ \ioref -> do
       -- uninterruptable code.
       _ <- forkIO $ cancelWith a (e :: ExceptionWithContext SomeException)
       rethrowIO e
+#endif
 
 {-
 Note [Shutting down the external interpreter]
@@ -324,19 +326,20 @@ The Ghc monad execution (under `runGhc`) sometimes terminates abruptly:
 - When there is some exception thrown in the Ghc monad itself
 
 GHC wraps the `Ghc` action run with `withCleanupSession`, which is responsible
-for e.g. removing temporary files and cleanly terminating the external
-interpreter process, if one is being used.
+for e.g. removing temporary files, and, more importantly for us, cleanly
+terminating the external interpreter process, if one is being used.
 
 GHC first checks with `getProcessExitCode` the status of the external
-interpreter, does nothing if there is some exit status, and kills the external
-process otherwise.
+interpreter, do nothing if there was some exit status, and kill the external
+process otherwise. We still support versions of GHC that do this.
 
-However, this check is incorrect(!) when the external interpreter process is
+However, that check is incorrect(!) when the external interpreter process is
 not a child of this process (which will happen in the runInTerminal external
-interpreter case). `getProcessExitCode` should error with `ECHILD` in this case
-(see `man 2 wait`), even if it doesn't yet (see process#359).
-Note that `getProcessExitCode` is also called when handling any I/O or parsing
-error during communication with the external interpreter.
+interpreter case, where the external interpreter is spawned by VS Code).
+`getProcessExitCode` should error with `ECHILD` in this case (see `man 2
+wait`), even if it doesn't yet (see process#359). Note that
+`getProcessExitCode` is also called when handling any I/O or parsing error
+during communication with the external interpreter.
 
 Therefore, the debugger must step in and make sure the external interpreter is
 exited cleanly, WITHOUT resorting to `getProcessExitCode`. To this effect, we
@@ -358,6 +361,7 @@ UserInterrupt exception to its server loop thread. Then two things can happen:
 - if waiting for debuggee to stop running, the UserInterrupt
   will be redirected to the user code thread.
 - otherwise, the UserInterrupt will be ignored.
+With GHC_HAS_MULTITHREADED_DBG, the signal will always be ignored by iserv.
 
 In the first case, the debuggee might just ignore the UserInterrupt, in which
 case the server loop is again stuck waiting for the debuggee to end. Repeating
@@ -368,6 +372,10 @@ unmasking.
 
 The sequence is modified for `terminateDebuggee` to just report the status
 rather signal with `sigKILL` when reaching 3.b again.
+
+In 5 years time, when all supported GHCs ship with a version of process that
+has process#359 fixed, and GHC catches ECHILD in `withCleanupSession`, then we
+can remove this note and all of `cleanupInterp`
 
 Note [Must explicitly expose module graph units]
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -393,7 +401,7 @@ from the debuggee units, however doing so doesn't take care of fixing a unitId
 for dependencies of dependencies.
 
 Note [Package Qualified Imports]
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 Package qualified imports have a quirky behaviour: the source string qualifier gets converted into a `PkgQual` on the way, which can be one of these two:
 - `ThisPkg unitId` interpreted as a home unit
 - `OtherPkg unitId` interpreted as an external package
@@ -446,6 +454,9 @@ cleanupInterp l mode = do
       MC.mask $ \restore -> modifyMVar mstate $ \state -> do
         case state of
           InterpPending    -> pure (state,True) -- already stopped
+#ifdef GHC_HAS_MULTITHREADED_DBG
+          InterpStopped{}  -> pure (state,True)
+#endif
           InterpRunning i  -> (`MC.onException` finalTry i) $ do
             tryStoppingExtInterp restore i $
              -- a second interrupt has a chance to reset main loop even with stubborn debuggee,
@@ -472,6 +483,9 @@ cleanupInterp l mode = do
             let isPipeClosedError (fromException -> Just e)
                   = isEOFError e || isResourceVanishedError e
                   -- any other IOError to include?
+#ifdef GHC_HAS_MULTITHREADED_DBG
+                isPipeClosedError (fromException -> Just (_ :: PipeClosedException)) = True
+#endif
                 isPipeClosedError _ = False
 
             let
@@ -487,10 +501,17 @@ cleanupInterp l mode = do
                       l <& DebuggerSessionLog Debug (T.pack $ displayExceptionWithInfo x)
                       keepGoing
 
-            -- However, we do use writePipe/readPipe directly, to avoid parsing
-            -- errors and the exception handling in sendMessage.
             let pipe = i.instProcess.interpPipe
 
+#ifdef GHC_HAS_MULTITHREADED_DBG
+            -- mimics GHC's `gracefulShutdown`; all this can be removed when
+            -- process#359 is fixed and all GHC versions use it, since GHC's
+            -- `stopInterp` run on exit will no longer be broken for us.
+            -- See Note [Shutting down the external interpreter]
+            handlePipeException (timeout 1_000_000 (restore (sendMessage i Shutdown)) >> timeout 1_000_000 (restore (closePipe pipe))) $ \case
+              Nothing -> keepGoing
+              Just () -> success
+#else
             -- We `writePipe` rather than `sendMessage` to avoid the exception
             -- handling logic in the latter.
             handlePipeException (writePipe pipe (putMessage Shutdown)) $ \() -> do
@@ -509,6 +530,7 @@ cleanupInterp l mode = do
                 -- I don't believe this ever happens, but it would be a success.
                 l <& DebuggerSessionLog Debug (T.pack $ "cleanupInterp: Read bytes: " ++ show bs)
                 success
+#endif
 
 killProcess' :: ProcessHandle -> IO ()
 #ifdef MIN_VERSION_unix

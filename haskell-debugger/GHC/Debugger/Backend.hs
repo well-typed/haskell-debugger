@@ -1,3 +1,4 @@
+{-# LANGUAGE CPP #-}
 module GHC.Debugger.Backend where
 
 import Colog.Core as Logger
@@ -42,9 +43,11 @@ debuggerThread l debugRunner runConf requests replies = do
       labelThread tid "Main Debugger Thread"
     let loop = do
           req <- takeMVar requests & liftIO
-          -- TODO: remove once interpCmd stops calling `uninterruptibleMask`
-          -- while waiting for a reply.
+#ifdef GHC_HAS_MULTITHREADED_DBG
+          resp <- MC.try (Debugger.execute req)
+#else
           resp <- Debugger.interruptible $ MC.try (Debugger.execute req)
+#endif
           case resp of
             Right x -> do
               liftIO (putMVar replies x)

@@ -22,4 +22,4 @@ if impl(ghc >10.0)
         ghc-prim,
 
 package haskell-debugger
-  flags: +testing
+  flags: +testing +multithreaded

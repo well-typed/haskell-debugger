@@ -34,9 +34,17 @@ import GHC.Debugger.Monad
 evalExpr :: EvalExpr ForeignHValue -> Debugger (Either BadEvalStatus [ForeignHValue])
 evalExpr eval_expr = do
   hsc_env <- getSession
+#if defined(GHC_HAS_MULTITHREADED_DBG)
+  let eval_opts = (initEvalOpts (hsc_dflags hsc_env) EvalStepNone) { readAllBreaks = False }
+      interp = hscInterp hsc_env
+  handleMultiStatus <$> liftIO (do
+    main_tid <- Interp.evalStmt interp eval_opts eval_expr
+    Interp.waitThreadResult interp main_tid eval_opts main_tid)
+#else
   let eval_opts = initEvalOpts (hsc_dflags hsc_env) EvalStepNone
   handleMultiStatus <$>
     liftIO (Interp.evalStmt (hscInterp hsc_env) eval_opts eval_expr)
+#endif
 
 -- | Evaluate a foreign value of type @IO String@ to a @String@
 evalString :: ForeignRef (IO String) -> Debugger String
@@ -57,7 +65,11 @@ handleSingStatus status =
     Left e -> Left e
 
 -- | Handle the 'EvalStatus_' of an evaluation using 'EvalStepNone' which returns a list of values
+#if defined(GHC_HAS_MULTITHREADED_DBG)
+handleMultiStatus :: EvalStatus [ForeignHValue] -> Either BadEvalStatus [ForeignHValue]
+#else
 handleMultiStatus :: EvalStatus_ [ForeignHValue] [HValueRef] -> Either BadEvalStatus [ForeignHValue]
+#endif
 handleMultiStatus status =
   case status of
     EvalComplete _ (EvalSuccess res) -> Right res
