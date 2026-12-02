@@ -254,9 +254,13 @@ debuggerThread l debugRunner runConf requests replies = do
       labelThread tid "Main Debugger Thread"
     let loop = do
           req <- takeMVar requests & liftIO
+#if defined(GHC_HAS_MULTITHREADED_DBG)
+          resp <- try (Debugger.execute req)
+#else
           -- TODO: remove once interpCmd stops calling `uninterruptibleMask`
           -- while waiting for a reply.
           resp <- interruptible $ try (Debugger.execute req)
+#endif
           case resp of
             Right x -> do
               liftIO (putMVar replies x)

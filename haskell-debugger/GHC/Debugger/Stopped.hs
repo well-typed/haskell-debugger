@@ -103,6 +103,8 @@ getThreads = do
             Just "Ext. Interpreter Server" -> False
             Just "main of Ext. Interpreter Server" -> False
             Just (take 9 -> "IOManager")   -> False
+            Just (take 9 -> "GHCi pipe")   -> False
+            Just (take 11 -> "GHCi server") -> False
             _ -> True
         ]
 

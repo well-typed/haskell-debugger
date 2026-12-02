@@ -54,8 +54,8 @@ resolveResumeStep r = \case
 resumeExec :: SingleStep -> Maybe Int -> Resume -> Debugger ExecResult
 resumeExec a b _resume = do
 
-#ifdef GHC_HAS_MULTITHREADED_DBG
-  v <- GHC.resumeExec a MultiThreadedBreaks b _resume
+#if MIN_VERSION_ghc(10,1,0)
+  v <- GHC.resumeExec a b _resume
 #else
   v <- GHC.resumeExec a b
 #endif

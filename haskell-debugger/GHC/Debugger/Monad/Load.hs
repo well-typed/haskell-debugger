@@ -21,6 +21,9 @@ import Control.Monad.Catch as MC
 import Control.Monad.IO.Class
 import Data.Function
 import Data.Maybe
+#if MIN_VERSION_ghc(10,1,0)
+import qualified Data.Map as Map
+#endif
 import qualified Data.Set as Set
 import Data.Version (makeVersion)
 import Prelude hiding (mod)
@@ -44,6 +47,9 @@ import GHC.Types.SourceError
 import GHC.Unit.Module.Graph
 import GHC.Unit.State
 import GHC.Unit.Types
+#if MIN_VERSION_ghc(10,1,0)
+import GHC.Unit.Finder.Types (knownHomeModulesOfGraph)
+#endif
 import qualified GHC.Utils.Logger as GHC
 import GHC.Utils.Outputable as GHC
 
@@ -175,15 +181,19 @@ doDownsweep :: GhcMonad m
             -> m ModuleGraph -- ^ Module graph constructed from current set targets
 doDownsweep reuse_mg = do
   hsc_env <- getSession
-  let msg = batchMultiMsg
   (errs_base, mod_graph) <- liftIO $
-    downsweep
-      hsc_env mkUnknownDiagnostic (Just msg)
-      (maybe [] mgModSummaries reuse_mg)
 #if MIN_VERSION_ghc(10,1,0)
-      reuse_mg
-#endif
+    downsweep
+      hsc_env
+      emptyDownsweepCache
+        { cdr_nodes = Map.fromList [ (mkNodeKey n, n) | mg <- maybeToList reuse_mg, n <- mg_mss mg ] }
       [] False
+#else
+    downsweep
+      hsc_env mkUnknownDiagnostic (Just batchMultiMsg)
+      (maybe [] mgModSummaries reuse_mg)
+      [] False
+#endif
   when (not $ null errs_base) $ do
     -- Print the errors to the user, rather than just throwing. When using DAP,
     -- outputting to the logger the error is what displays it in the "Debug
@@ -215,14 +225,11 @@ loadInMemoryModules l uid ts = do
   GHC.setTargets tgts
   mod_graph <- hsc_mod_graph <$> GHC.getSession
   dvc_mod_graph <- doDownsweep (Just mod_graph)
-  let new_mod_graph
 #if MIN_VERSION_ghc(10,1,0)
-        -- new API allows extending an existing graph.
-        = dvc_mod_graph
+  modifySession $ GHC.setModuleGraph (knownHomeModulesOfGraph dvc_mod_graph) dvc_mod_graph
 #else
-        = mkModuleGraph $ mg_mss dvc_mod_graph ++ mg_mss mod_graph
+  modifySession $ GHC.setModuleGraph $ mkModuleGraph $ mg_mss dvc_mod_graph ++ mg_mss mod_graph
 #endif
-  modifySession $ GHC.setModuleGraph new_mod_graph
 
   restore_logger <- GHC.getLogger
   dflags <- getSessionDynFlags

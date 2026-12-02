@@ -95,7 +95,11 @@ mkExternalInterpreterFromIOSetup m _l dflags mainGhcThread = do
     throw $ InconsistentInterpreterFlags $ "Used ghc flag  -fno-external-interpreter instead of --internal-interpreter haskell-debugger flag."
   extInterp <- liftIO m
   modifySession $ \h -> h
+#if defined(GHC_HAS_MULTITHREADED_DBG)
+    { hsc_interp = Just (SafeInterp extInterp) -- set it directly!
+#else
     { hsc_interp = Just extInterp -- set it directly!
+#endif
     }
 
   mainGhcThread
@@ -163,12 +167,19 @@ extInterpFromListeningSocket sock0 = do
         Nothing  -> fail $ "invalid external interpreter PID on socket: " ++ show pidLine
       ph <- mkProcessHandle (fromIntegral pid) False
       interpPipe <- mkPipeFromHandles bi_h bi_h
+#if defined(GHC_HAS_MULTITHREADED_DBG)
+      let process = InterpProcess
+                      { interpHandle = ph
+                      , interpPipe
+                      }
+#else
       lock <- newMVar ()
       let process = InterpProcess
                       { interpHandle = ph
                       , interpPipe
                       , interpLock   = lock
                       }
+#endif
 
       pending_frees <- newMVar []
       let inst = ExtInterpInstance

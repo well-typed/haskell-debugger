@@ -62,6 +62,9 @@ import Data.Binary
 import GHC.Driver.Env (hscInterp)
 import GHC.Driver.Monad (getSession)
 import GHC.Runtime.Interpreter
+#if defined(GHC_HAS_MULTITHREADED_DBG)
+import GHCi.Message (CustomMessageMethods (..))
+#endif
 import GHC.Exts.Heap.Closures (StackField)
 import Control.Concurrent
 import Control.Exception
@@ -121,7 +124,11 @@ unpackStackFields fldsRef mixs = do
 -- we execute the command directly here.
 --
 -- To run a builtin 'Message' command, use 'interpCmd' instead.
+#if defined(GHC_HAS_MULTITHREADED_DBG)
+interpDbgCmd :: Binary a => SafeInterp -> DbgInterpCmd a -> IO a
+#else
 interpDbgCmd :: Binary a => Interp -> DbgInterpCmd a -> IO a
+#endif
 interpDbgCmd interp command = case interpInstance interp of
   InternalInterp ->
     -- Run it directly on this process!
@@ -131,7 +138,12 @@ interpDbgCmd interp command = case interpInstance interp of
     -- The custom message will be processed according to the custom command
     -- handlers registered with `iservWithCustom`
     | let payload = encodePayload (Some @Binary command) -> do
+#if defined(GHC_HAS_MULTITHREADED_DBG)
+      respBytes <- withInterp interp $ \i ->
+        interpCmd i (CustomMessage dbgInterpCmdTag payload (CustomMessageMethods (const [])))
+#else
       respBytes <- interpCmd interp (CustomMessage dbgInterpCmdTag payload)
+#endif
       case decodePayload respBytes of
         Left err -> fail err
         Right r  -> pure r

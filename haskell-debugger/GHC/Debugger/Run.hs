@@ -95,9 +95,6 @@ debugExecution entryFile entry args = do
   logSDoc Logger.Debug "Compiled wrapper."
 
   exec_res <- GHC.execStmt entryExp exOpts
-#ifdef GHC_HAS_MULTITHREADED_DBG
-    { execIsolateMode = GHC.MultiThreadedBreaks } -- yeah!
-#endif
 
   logSDoc Logger.Debug $ "Executed entryExp: " <+> text entryExp
 

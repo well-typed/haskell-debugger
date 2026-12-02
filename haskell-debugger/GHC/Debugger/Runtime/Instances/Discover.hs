@@ -152,28 +152,45 @@ findDebugViewInstance needle_ty = do
         !debugValue_fval  <- compileAndLoadMthd debugValueME  debugValueWrapperMT
         !debugFields_fval <- compileAndLoadMthd debugFieldsME debugFieldsWrapperMT
 
-        let eval_opts = initEvalOpts (hsc_dflags hsc_env) EvalStepNone
-            interp    = hscInterp hsc_env
+        let interp    = hscInterp hsc_env
+#if defined(GHC_HAS_MULTITHREADED_DBG)
+            eval_opts = (initEvalOpts (hsc_dflags hsc_env) EvalStepNone) { readAllBreaks = False }
+
+            evalAndWait expr = do
+              main_tid <- evalStmt interp eval_opts expr
+              handleStatus main_tid =<< waitThreadResult interp main_tid eval_opts main_tid
+
+            -- If we hit a breakpoint while evaluating this, just keep going.
+            handleStatus main_tid (EvalBreak _ _ resume_tid _) = do
+              resume_fhv <- mkFinalizedHValue interp resume_tid
+              Interp.resumeStmt interp eval_opts resume_fhv
+              handleStatus main_tid =<< waitThreadResult interp resume_fhv eval_opts main_tid
+            handleStatus _ (EvalComplete _ r) = handleResult r
+#else
+            eval_opts = initEvalOpts (hsc_dflags hsc_env) EvalStepNone
+
+            evalAndWait expr = handleStatus =<< evalStmt interp eval_opts expr
 
             -- If we hit a breakpoint while evaluating this, just keep going.
             handleStatus (EvalBreak _ _ resume_ctxt _) = do
               resume_ctxt_fhv <- mkFinalizedHValue interp resume_ctxt
               handleStatus =<< Interp.resumeStmt interp eval_opts resume_ctxt_fhv
+            handleStatus (EvalComplete _ r) = handleResult r
+#endif
+
             -- When completed, return value
-            handleStatus (EvalComplete _ (EvalException e)) =
+            handleResult (EvalException e) =
               return (Left (fromSerializableException e))
-            handleStatus (EvalComplete _ (EvalSuccess [hval])) =
+            handleResult (EvalSuccess [hval]) =
               return (Right hval)
-            handleStatus (EvalComplete _ (EvalSuccess _)) =
+            handleResult (EvalSuccess _) =
               return (Left (SomeException (userError "unexpected more than one value bound for evaluation of DebugView method")))
 
         return DebugViewInstance
-          { instDebugValue = \x_fval -> do
-              handleStatus =<< evalStmt interp eval_opts
-                (EvalThis debugValue_fval `EvalApp` EvalThis x_fval)
-          , instDebugFields = \x_fval -> do
-              handleStatus =<< evalStmt interp eval_opts
-                (EvalThis debugFields_fval `EvalApp` EvalThis x_fval)
+          { instDebugValue = \x_fval ->
+              evalAndWait (EvalThis debugValue_fval `EvalApp` EvalThis x_fval)
+          , instDebugFields = \x_fval ->
+              evalAndWait (EvalThis debugFields_fval `EvalApp` EvalThis x_fval)
           , varValueIOTy
           , varFieldsIOTy
           }

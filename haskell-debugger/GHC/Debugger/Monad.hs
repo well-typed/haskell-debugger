@@ -33,14 +33,14 @@ import Prelude hiding (mod)
 import System.Posix.Signals
 #endif
 import qualified Data.List.NonEmpty as NonEmpty
-import System.Process (terminateProcess, interruptProcessGroupOf, getPid, ProcessHandle)
+import System.Process (terminateProcess, getPid, ProcessHandle)
+import System.Process (interruptProcessGroupOf)
 import System.Timeout (timeout)
 import System.IO.Error (isEOFError, isResourceVanishedError)
 import Control.Exception
 
 import qualified GHC.Conc.Sync as C
 import GHC hiding (runGhc)
-import GHC.Runtime.Interpreter.Types
 import GHC.Driver.Config.Diagnostic
 import GHC.Driver.Config.Logger
 import GHC.Driver.DynFlags as GHC
@@ -300,6 +300,7 @@ preservingThreadLabel m = do
         pure x
 
 
+#if !defined(GHC_HAS_MULTITHREADED_DBG)
 -- | Runs action in a separate thread so current thread is interruptible even if
 -- the action uses `uninterruptibleMask`.
 interruptible :: Debugger a -> Debugger a
@@ -312,6 +313,7 @@ interruptible m = Debugger $ ReaderT $ \ st -> Ghc $ \ioref -> do
       -- uninterruptable code.
       _ <- forkIO $ cancelWith a (e :: ExceptionWithContext SomeException)
       rethrowIO e
+#endif
 
 {-
 Note [Shutting down the external interpreter]

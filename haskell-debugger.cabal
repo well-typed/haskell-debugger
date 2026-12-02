@@ -215,7 +215,7 @@ library
     default-language: GHC2021
 
 library dap-server
-    import:           warnings
+    import:           warnings, multithreaded_cpp
     visibility:       public
     exposed-modules:  Development.Debug.Adapter.Breakpoints,
                       Development.Debug.Adapter.Stepping,
@@ -268,7 +268,7 @@ library dap-server
         monad-control >= 1.0 && < 1.1,
 
 executable hdb
-    import:           warnings
+    import:           warnings, multithreaded_cpp
     main-is:          Main.hs
     other-modules:    Development.Debug.Interactive,
 
