@@ -57,6 +57,7 @@ data TestDAPServer = TestDAPServer
 startTestDAPServer :: FilePath -> [String] -> IO TestDAPServer
 startTestDAPServer testDir flags = do
   let nameTemplate = testDir </> "server"
+  let serverPaths = (nameTemplate <.> "out", nameTemplate <.> "err")
   let openHandle ext = do
         h <- openFile (nameTemplate <.> ext) WriteMode
         hSetBuffering h LineBuffering
@@ -74,7 +75,7 @@ startTestDAPServer testDir flags = do
   pid <- fromMaybe 0 <$> P.getPid p
   writeFile (nameTemplate <.> "pid") (show pid)
 
-  testPort <- waitForServerPort p (nameTemplate <.> "out", nameTemplate <.> "err")
+  testPort <- waitForServerPort p serverPaths
     `onException` P.cleanupProcess (Just hin, Just hout, Just herr, p)
 
   let flushServerOutput = unlines
@@ -90,7 +91,7 @@ startTestDAPServer testDir flags = do
     , testDAPServerOutput = flushServerOutput
     , testDAPServerCleanup = do
         P.cleanupProcess (Just hin, Just hout, Just herr, p)
-    , testDAPServerPaths = (nameTemplate <.> "out", nameTemplate <.> "err")
+    , testDAPServerPaths = serverPaths
     , testDAPServerTestDir = testDir
     }
 
