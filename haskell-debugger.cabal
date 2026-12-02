@@ -312,6 +312,18 @@ executable hdb
     -- See Note [Custom external interpreter]
     ghc-options: -fkeep-cafs
 
+    -- With GHC < 9.14.2, the interpreter loads GHC.Debugger.Runtime.FFIInspect
+    -- at runtime and looks up its C functions in hdb. Make sure that a static
+    -- hdb still contains them (#386).
+    if impl(ghc < 9.14.2)
+        if os(darwin)
+            ld-options: -Wl,-u,_bco_args_offset -Wl,-u,_stack_bco_frame_selftest
+        elif !os(windows)
+            -- The lookup uses dlsym, so they must also be in the dynamic symbol table.
+            ld-options: -Wl,-u,bco_args_offset -Wl,-u,stack_bco_frame_selftest
+                        -Wl,--export-dynamic-symbol=bco_args_offset
+                        -Wl,--export-dynamic-symbol=stack_bco_frame_selftest
+
 test-suite haskell-debugger-test
     import:           warnings, multithreaded_cpp
     default-language: GHC2021
