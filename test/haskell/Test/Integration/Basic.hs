@@ -114,13 +114,12 @@ internalInterpreterOption =
       disconnect
 
 -- | The tests read the server port from the server output, so @hdb server@
--- must print it at every verbosity, also at the lowest one.
+-- must print it at every verbosity, also at the lowest one. Starting the
+-- server is the whole check: 'withTestDAPServer' fails if the port line is
+-- missing.
 portAtLowestVerbosity :: Assertion
 portAtLowestVerbosity =
-  withTestDAPServer "test/integration/simple" ["--verbosity", "0"] $ \test_dir server ->
-    withTestDAPServerClient server $ do
-      hitBreakpointWith (mkLaunchConfig test_dir "Main.hs") 6
-      disconnect
+  withTestDAPServer "test/integration/simple" ["--verbosity", "0"] $ \_ _ -> pure ()
 
 -- | Two-module standalone project (no cabal, no hie.yaml): set a breakpoint in
 -- each module, run, hit the first (Main.hs), continue, hit the second (Helper.hs).
