@@ -222,7 +222,16 @@ addInMemoryUnit :: GhcMonad m
   -> [UnitId]    -- ^ The unit-ids for dependencies
   -> DynFlags    -- ^ Dynflags to base the unit on.
   -> m ()
-addInMemoryUnit uid (PackageName pkgName) base_uids initialDynFlags = do
+addInMemoryUnit uid pkgName base_uids initialDynFlags = do
+  mkInMemoryUnitDynFlags uid pkgName base_uids initialDynFlags >>= addInMemoryUnit' uid
+
+mkInMemoryUnitDynFlags :: GhcMonad m
+  => UnitId      -- ^ The unit-id for the unit to add
+  -> PackageName -- ^ The package name for the unit to add
+  -> [UnitId]    -- ^ The unit-ids for dependencies
+  -> DynFlags    -- ^ Dynflags to base the unit on.
+  -> m DynFlags
+mkInMemoryUnitDynFlags uid (PackageName pkgName) base_uids initialDynFlags = do
   let imhdv_dflags = initialDynFlags
         { homeUnitId_ = uid
         , importPaths = []
@@ -244,6 +253,14 @@ addInMemoryUnit uid (PackageName pkgName) base_uids initialDynFlags = do
         & flip gopt_unset Opt_WriteByteCode
         & flip gopt_unset Opt_WriteInterface
 #endif
+  pure imhdv_dflags
+
+addInMemoryUnit' :: GhcMonad m
+  => UnitId      -- ^ The unit-id for the unit to add
+  -> DynFlags    -- ^ Dynflags to base the unit on.
+  -> m ()
+addInMemoryUnit' uid imhdv_dflags = do
+  -- imhdv_dflags <- mkInMemoryUnitDynFlags uid (PackageName pkgName) base_uids initialDynFlags
   hsc_env <- getSession
 #if MIN_VERSION_ghc(9,14,2)
   (unit_state,home_unit,mconstants) <- liftIO $ State.initUnits (hsc_logger hsc_env) imhdv_dflags (hscUIC hsc_env) $ HUG.allUnits $ hsc_HUG $ hsc_env
