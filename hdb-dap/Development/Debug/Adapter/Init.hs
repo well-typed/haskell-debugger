@@ -118,6 +118,7 @@ initDebugger l0 mainScope servConf interpChoice
                          } = do
   syncRequests  <- liftIO newEmptyMVar
   syncResponses <- liftIO newEmptyMVar
+  debuggerThreadClosed <- liftIO newEmptyMVar
 
   entryFile <- case entryFileMaybe of
     Nothing -> throwError ("Missing \"entryFile\" key in debugger configuration", Nothing)
@@ -182,7 +183,7 @@ initDebugger l0 mainScope servConf interpChoice
                 , "units: " <> unwords units
                 , "args: " <> unwords args
                 ]
-            debuggerThread dbgLog debugRunner defaultRunConf syncRequests syncResponses
+            debuggerThread dbgLog debugRunner defaultRunConf syncRequests syncResponses debuggerThreadClosed
             , \withAdaptor -> forwardHandleToLogger ld readDAPOutput $
             LogAction (\msg -> withAdaptor (Output.neutral msg))
             ]
@@ -243,33 +244,70 @@ debuggerThread :: LogAction IO Debugger.DebuggerLog
                -> Debugger.RunDebuggerSettings -- ^ Settings for running the debugger
                -> MVar D.Command  -- ^ Read commands
                -> MVar D.Response -- ^ Write reponses
+              -> MVar String     -- ^ Set if the debugger thread exits
                -> IO ()
-debuggerThread l debugRunner runConf requests replies = do
+debuggerThread l debugRunner runConf requests replies closed = do
   liftIO $ do
     tid <- myThreadId
     labelThread tid "Main Debugger Thread (before runDebugger)"
-  Debugger.runDebugger l debugRunner runConf $ do
-    liftIO $ do
-      tid <- myThreadId
-      labelThread tid "Main Debugger Thread"
-    let loop = do
-          req <- takeMVar requests & liftIO
-          -- TODO: remove once interpCmd stops calling `uninterruptibleMask`
-          -- while waiting for a reply.
-          resp <- interruptible $ try (Debugger.execute req)
-          case resp of
-            Right x -> do
-              liftIO (putMVar replies x)
-              loop
-            Left e | Just (Debugger.NonFatalException {Debugger.userMessage = userm,
-                            Debugger.debugMessage = dbgm}) <- fromException e  -> do
-              Debugger.logSDoc Logger.Error (text userm)
-              Debugger.logSDoc Logger.Debug (text dbgm)
-              liftIO $ putMVar replies (NonFatalError userm)
-            Left e ->
-              -- don't loop in this case! just exit.
-              liftIO $ putMVar replies (Aborted ("Aborted debugger thread: " ++ displayExceptionWithInfo e))
-    loop
+  (Debugger.runDebugger l debugRunner runConf $
+     debuggerCommandLoop closed requests replies)
+   `catch` \(e :: SomeException) ->
+     if isDebuggerShutdownException e
+       then throwM e
+       else abortDebuggerThread closed replies
+              ("Aborted debugger thread: " ++ displayExceptionWithInfo e)
+              >> throwM e
+
+debuggerCommandLoop
+  :: MVar String
+  -> MVar D.Command
+  -> MVar D.Response
+  -> Debugger.Debugger ()
+debuggerCommandLoop closed requests replies = do
+  liftIO $ do
+   tid <- myThreadId
+   labelThread tid "Main Debugger Thread"
+  let loop = do
+       req <- takeMVar requests & liftIO
+       -- TODO: remove once interpCmd stops calling `uninterruptibleMask`
+       -- while waiting for a reply.
+       resp <- interruptible $ try (Debugger.execute req)
+       case resp of
+         Right x -> do
+           liftIO (putMVar replies x)
+           loop
+         Left e | Just (Debugger.NonFatalException {Debugger.userMessage = userm,
+                         Debugger.debugMessage = dbgm}) <- fromException e  -> do
+           Debugger.logSDoc Logger.Error (text userm)
+           Debugger.logSDoc Logger.Debug (text dbgm)
+           liftIO $ putMVar replies (NonFatalError userm)
+         Left e | isDebuggerShutdownException e ->
+           liftIO (throwM e)
+         Left e ->
+           -- don't loop in this case! just exit.
+           liftIO $ abortDebuggerThread closed replies
+             ("Aborted debugger thread: " ++ displayExceptionWithInfo e)
+  loop
+
+abortDebuggerThread
+  :: MVar String
+  -> MVar D.Response
+  -> String
+  -> IO ()
+abortDebuggerThread closed replies reason = do
+  void $ tryPutMVar closed reason
+  void $ tryPutMVar replies (Aborted reason)
+
+isDebuggerShutdownException :: SomeException -> Bool
+isDebuggerShutdownException e =
+  let inner =
+        case fromException @(ExceptionWithContext SomeException) e of
+          Just (ExceptionWithContext _ctx annotated) -> annotated
+          Nothing -> e
+  in case fromException @AsyncException inner of
+       Just ThreadKilled -> True
+       _ -> isJust (fromException @SupervisorShutdown inner)
 
 --------------------------------------------------------------------------------
 -- * Logging
