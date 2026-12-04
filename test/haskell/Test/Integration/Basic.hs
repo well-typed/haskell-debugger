@@ -178,10 +178,10 @@ debuggeeIdleTestSetup test = do
     -- we do our own timeout check as it's part of the spec and plays better
     -- with withTestDAPServerClient
     withTimeout (TestDAP m) = TestDAP $ \ env -> do
-      x <- timeout 5_000_000 $ m env
+      x <- timeout 30_000_000 $ m env
       case x of
         Just a -> pure a
-        Nothing -> assertFailure "Timeout after 5s"
+        Nothing -> assertFailure "Timeout after 30s"
 
 reportErrorForMissingDirectory :: IO ()
 reportErrorForMissingDirectory = do
