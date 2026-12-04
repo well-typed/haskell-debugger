@@ -62,6 +62,8 @@ import qualified GHC.LanguageExtensions as LangExt
 
 import GHC.Debugger.Session
 import GHC.Debugger.Session.Builtin
+import GHC.Debugger.Session.IOBreakpoints
+import GHC.Driver.Plugins (Plugins (..), StaticPlugin (..), PluginWithArgs (..))
 
 import Colog.Core as Logger
 
@@ -195,6 +197,12 @@ runDebuggerAction l rootDir extraGhcArgs conf loadHomeUnit (Debugger action)
   interpreterSetup conf.interpreterSettings l dflags2 $ do
       -- Initializes interpreter!
       _ <- GHC.setSessionDynFlags dflags2
+
+      -- Make breakpoints on IO actions stop on every run (#363)
+      modifySession $ \env -> env
+        { hsc_plugins = (hsc_plugins env)
+            { staticPlugins = StaticPlugin (PluginWithArgs ioBreakpointsPlugin []) False
+                            : staticPlugins (hsc_plugins env) } }
 
       -- Initialise plugins here because the plugin author might already expect this
       -- subsequent call to `getLogger` to be affected by a plugin.

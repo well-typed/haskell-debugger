@@ -38,6 +38,7 @@ basicTests =
         [ testCase "breakpoints in two modules (#297)" multiModuleStandaloneBreakpoints
         , testCase "breakpoints in two modules (flipped) (#297)" multiModuleStandaloneBreakpoints2
         ]
+    , testCase "breakpoint in a loop stops on each iteration (#363)" loopBreakpoint
     , testGroup "Ending session"
         [ expectFailBecause "DAP thread stuck waiting for EvalResult" $
            testGroup "debuggee idle"
@@ -144,6 +145,27 @@ multiModuleStandaloneBreakpoints2 =
       assertStoppedLocation DAP.StoppedEventReasonBreakpoint 7
       continueThread =<< getCurrentActiveThread
       assertStoppedLocation DAP.StoppedEventReasonBreakpoint 5
+      disconnect
+
+-- | A breakpoint on an IO action in a loop stops each time the loop runs the
+-- action, and not only the first time (#363). The breakpoint on line 9, after
+-- the loop, makes the test fail fast if the loop stops only once.
+loopBreakpoint :: Assertion
+loopBreakpoint =
+  withTestDAPServer "test/integration/T363" [] $ \test_dir server ->
+    withTestDAPServerClient server $ do
+      let cfg = mkLaunchConfig test_dir "Main.hs"
+      _ <- sync $ launchWith cfg
+      waitFiltering_ EventTy "initialized"
+      _ <- sync $ setLineBreakpoints test_dir "Main.hs" [8, 9]
+      _ <- sync configurationDone
+      assertStoppedLocation DAP.StoppedEventReasonBreakpoint 8
+      continueThread =<< getCurrentActiveThread
+      assertStoppedLocation DAP.StoppedEventReasonBreakpoint 8
+      continueThread =<< getCurrentActiveThread
+      assertStoppedLocation DAP.StoppedEventReasonBreakpoint 8
+      continueThread =<< getCurrentActiveThread
+      assertStoppedLocation DAP.StoppedEventReasonBreakpoint 9
       disconnect
 
 debuggeeIdleDisconnectTest :: IO ()
