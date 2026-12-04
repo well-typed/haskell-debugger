@@ -1,0 +1,6 @@
+hello session
+BreakFound {changed = True, breakId = [InternalBreakpointId Main 1], sourceSpan = SourceSpan {file = "<TEMPORARY-DIRECTORY>/Main.hs", startLine = 6, endLine = 6, startCol = 3, endCol = 16}}
+Stopped at breakpoint
+(hdb) 41
+(hdb) hello stdin
+(hdb) Exiting...

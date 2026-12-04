@@ -1,0 +1,9 @@
+(hdb) (hdb) (hdb)| (hdb)| (hdb)| (hdb)| (hdb)| (hdb)| (hdb) (hdb)| (hdb)| (hdb)| (hdb)| (hdb)| (hdb)| (hdb)| (hdb) 60
+40
+(hdb) shortest crashing input: ["+50","-30","%5","+20","-40","-50"]
+(hdb) (hdb)| (hdb)| (hdb)| (hdb)| (hdb)| (hdb)| (hdb) (hdb)| (hdb)| (hdb)| (hdb)| (hdb) (hdb)| (hdb)| (hdb)| (hdb)| (hdb)| (hdb)| (hdb) (hdb)| (hdb)| (hdb)| (hdb)| (hdb)| (hdb)| (hdb)| (hdb)| (hdb)| (hdb)| (hdb)| (hdb) BreakFound {changed = True, breakId = [InternalBreakpointId Main 5], sourceSpan = SourceSpan {file = "<TEMPORARY-DIRECTORY>/Main.hs", startLine = 20, endLine = 20, startCol = 14, endCol = 35}}
+(hdb) Stopped at breakpoint
+(hdb) diverged: "%5" on balance 120 gives 60, the spec says 114
+(hdb) 114
+(hdb) Stopped at breakpoint
+(hdb) Exiting...

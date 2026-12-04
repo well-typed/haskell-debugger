@@ -1,0 +1,5 @@
+#!/bin/sh
+
+# The number of global variables (from base) differs between GHC versions.
+$HDB -v0 Main.hs < stepping.hdb-stdin 2>&1 | grep -v '] Compiling' \
+  | sed -E 's/(kind = GlobalVariablesScope, sourceSpan = SourceSpan \{[^}]*\}, numVars = Just )[0-9]+/\1<N>/g'

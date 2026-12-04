@@ -1,0 +1,4 @@
+#!/bin/sh
+
+# The test runner turns backslashes in the output into slashes, so print codes.
+$HDB -v0 Main.hs < print-escaping.hdb-stdin 2>&1 | grep -v '] Compiling'

@@ -1,4 +1,4 @@
-break Main.hs 27
+break "Main.hs" 27 Nothing
 run
 variables
 exit

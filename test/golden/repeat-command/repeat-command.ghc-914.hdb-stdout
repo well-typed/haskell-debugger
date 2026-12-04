@@ -1,0 +1,15 @@
+(hdb) BreakFound {changed = True, breakId = [InternalBreakpointId Main 11], sourceSpan = SourceSpan {file = "<TEMPORARY-DIRECTORY>/Main.hs", startLine = 11, endLine = 11, startCol = 3, endCol = 10}}
+(hdb) Stopped at breakpoint
+(hdb) (hdb) frame 1: inner
+(hdb) frame 2: outer
+(hdb) frame 1: inner
+(hdb) frame 0: Main.foo
+(hdb) frame 1: inner
+(hdb) (hdb) 1
+stopped at 12:3-12:16
+(hdb) stopped at 12:10-12:15
+(hdb) 2
+stopped at 13:3-13:16
+(hdb) not repeated
+(hdb) (hdb) stopped at 13:10-13:15
+(hdb) (hdb) (hdb) Exiting...

@@ -41,6 +41,7 @@ import Development.Debug.Options (HdbOptions(..))
 import Development.Debug.Options.Parser (parseHdbOptions)
 import Development.Debug.Adapter.Proxy
 import Development.Debug.Interactive
+import Development.Debug.ScriptRuntime
 
 import GHC.Stack.Annotation (annotateCallStackIO)
 import GHC.Utils.Logger (defaultLogActionWithHandles)
@@ -61,6 +62,7 @@ import System.Posix.Signals
 #endif
 import System.Timeout (timeout)
 import GHC.Debugger.Data.Supervisor
+import GHC.Debugger.Script (ScriptMsg(..))
 
 #if MIN_VERSION_ghc(9,14,2)
 import GHC.Debugger.Runtime.Interpreter.Custom (dbgInterpCmdHandler)
@@ -109,7 +111,7 @@ main = handleSigTermTopLevel $ do
               { supportsANSIStyling = True -- todo: check!!
               , supportsANSIHyperlinks = False
               , interpreterSettings = cliInterpSettings }
-        runIDM (contramap InteractiveLog l) entryPoint entryFile entryArgs extraGhcArgs cradleFile
+        Control.Exception.handle (\ (ChildFailed _ _ _ e) -> print e) $ withSupervisor (Just 2_000_000) $ \ sup -> runIDM (contramap InteractiveLog l) sup entryPoint entryFile entryArgs extraGhcArgs cradleFile
           runConf debugInteractive
     HdbProxy{port} -> handleNoHostServer $ do
         setBacktraceMechanismState IPEBacktrace True
@@ -271,5 +273,10 @@ mainLogger threshold h = do
   pure $ LogAction $ \case
     InteractiveLog (ISessionSetupLog sessionLog) -> logSessionLog l threshold sessionLog
     InteractiveLog (IDebuggerLog debuggerLog)    -> logDebuggerLog logGhcLog l threshold debuggerLog
+    InteractiveLog (IScriptLog (DbgLog debuggerLog)) -> logDebuggerLog logGhcLog l threshold debuggerLog
+    InteractiveLog (IScriptLog (ScriptMsg scriptLog)) -> case scriptLog of
+      GHC.Debugger.Script.ErrorMessage err -> l <& ("Error: " <> err)
+      Stdout msg -> l <& msg
+      ScriptDebug msg -> defaultLog l threshold (WithSeverity msg Debug)
     RunProxyClientLog sev_msg -> defaultLog l threshold sev_msg
     DAPLog dapLog -> logDAPLog logGhcLog l threshold <& dapLog

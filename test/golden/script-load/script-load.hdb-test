@@ -1,0 +1,6 @@
+#!/bin/sh
+
+# `Bad.hs` fails to load twice: a failed load doesn't count as loaded.
+# `Unlinkable.hs` loads, but its first use fails to link with a `GhcException`.
+$HDB -v0 Main.hs < script-load.hdb-stdin 2>&1 | grep -v '] Compiling' \
+ | sed 's/_hdb_no_such_symbol/hdb_no_such_symbol/'

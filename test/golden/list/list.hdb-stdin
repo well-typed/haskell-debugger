@@ -1,0 +1,14 @@
+list
+break Main.hs 3
+break Main.hs 7
+run
+list
+continue
+list
+up 1
+list
+down 1
+next
+next
+step
+list

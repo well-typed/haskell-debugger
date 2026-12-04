@@ -1,0 +1,17 @@
+break Main.hs 11
+run
+
+up 1
+
+down 1
+
+up (1)
+
+next
+
+
+liftIO (putStrLn "not repeated")
+
+next
+   
+

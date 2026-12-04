@@ -1,4 +1,4 @@
-break Main.hs 7
-break Helper.hs 5
+break "Main.hs" 7 Nothing
+break "Helper.hs" 5 Nothing
 run
 continue

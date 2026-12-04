@@ -1,0 +1,8 @@
+break Main.hs 5
+run
+next
+step
+step
+finish
+next
+next
