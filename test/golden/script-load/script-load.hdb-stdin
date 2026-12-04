@@ -1,0 +1,12 @@
+load "Hunt.hs"
+outputStrLn (shout "loaded")
+outputStrLn (Hunt.shout "qualified")
+outputStrLn [toUpper 'a']
+outcomes 2
+load "Hunt.hs"
+load "Bad.hs"
+load "Bad.hs"
+load "Missing.hs"
+load "Unlinkable.hs"
+let x = Unlinkable.missing
+outputStrLn "still running"

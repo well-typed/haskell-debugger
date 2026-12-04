@@ -1,0 +1,12 @@
+#!/bin/sh
+
+# Only external: with the internal interpreter the debugger's own threads are
+# listed too, in no particular order.
+#
+# The `Compiling` line differs between GHC versions. Thread ids depend on the
+# run. Order of threads depends on run too, so we normalize tName away too. Test
+# still checks only debuggee threads appear because there would be more
+# otherwise.
+$HDB -v0 Main.hs < threads.hdb-stdin 2>&1 | grep -v '] Compiling' \
+  | sed -e 's/remoteThreadIntRef = [0-9]*/remoteThreadIntRef = <N>/g' \
+  | sed -e 's/tName = Just "[^"]*"/tName = Just <Thread Name>/g'

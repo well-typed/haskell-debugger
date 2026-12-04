@@ -1,0 +1,23 @@
+(hdb) BreakFound {changed = True, breakId = [InternalBreakpointId Main 10], sourceSpan = SourceSpan {file = "<TEMPORARY-DIRECTORY>/Main.hs", startLine = 8, endLine = 8, startCol = 3, endCol = 31}}
+(hdb) BreakFound {changed = True, breakId = [InternalBreakpointId Main 9], sourceSpan = SourceSpan {file = "<TEMPORARY-DIRECTORY>/Main.hs", startLine = 9, endLine = 9, startCol = 3, endCol = 31}}
+(hdb) (hdb) BreakFound {changed = True, breakId = [InternalBreakpointId Main 8], sourceSpan = SourceSpan {file = "<TEMPORARY-DIRECTORY>/Main.hs", startLine = 10, endLine = 10, startCol = 3, endCol = 16}}
+(hdb) step 1
+done 1
+step 2
+done 2
+logged i = 2
+Stopped at breakpoint
+(hdb) 3
+(hdb) step 3
+done 3
+step 4
+Stopped at breakpoint
+(hdb) 4
+(hdb) done 4
+logged i = 4
+step 5
+Stopped at breakpoint
+(hdb) 5
+(hdb) done 5
+()
+(hdb) Exiting...

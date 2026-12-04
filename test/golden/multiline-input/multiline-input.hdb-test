@@ -1,0 +1,3 @@
+#!/bin/sh
+
+$HDB -v0 Main.hs < multiline-input.hdb-stdin 2>&1 | grep -v '] Compiling'

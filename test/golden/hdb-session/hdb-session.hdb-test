@@ -1,0 +1,13 @@
+#!/bin/sh
+
+cat > .hdb-session <<'SESSION'
+:{
+let greet name =
+      outputStrLn ("hello " ++ name)
+:}
+greet "session"
+
+break Main.hs 6
+run
+SESSION
+$HDB -v0 Main.hs < hdb-session.hdb-stdin 2>&1 | grep -v '] Compiling'

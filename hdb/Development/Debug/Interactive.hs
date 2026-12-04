@@ -1,51 +1,41 @@
-{-# LANGUAGE LambdaCase, ViewPatterns, RecordWildCards, OverloadedRecordDot #-}
+{-# LANGUAGE LambdaCase, RecordWildCards, ScopedTypeVariables #-}
+
 module Development.Debug.Interactive where
 
-import Data.Functor.Contravariant
+import Data.Char (isDigit, isSpace)
+import Data.List (intercalate)
 import System.IO
 import System.Exit
 import System.Directory
+import System.FilePath ((</>))
 import System.Console.Haskeline
--- import System.Console.Haskeline.Completion
-import Control.Monad.State
-import Control.Monad.Reader
 import Control.Monad.RWS
 import Options.Applicative
--- import Options.Applicative.BashCompletion
 
 import Development.Debug.Session.Setup
+import Development.Debug.ScriptRuntime
 
 import Colog.Core
-import GHC.Debugger.Interface.Messages
-import GHC.Debugger.Monad
-import GHC.Debugger
-import Control.Monad
-import Data.List (intercalate)
-import Data.Maybe (fromJust)
-import qualified Data.Maybe as Maybe
-import GHC.Debugger.Debuggee (DebuggerLog)
 
-data RunOptions = RunOptions
-  { runEntryFile :: AbsFilePath
-  , runEntryPoint :: String
-  , runEntryArgs :: [String]
-  , runProjectRoot :: AbsFilePath
-  }
+import GHC.Debugger.Monad
+import GHC.Debugger hiding (Command)
+import Control.Monad
+import GHC.Debugger.Script (DebugExecutionArgs(..))
+import GHC.Debugger.Data.Supervisor
+import Control.Exception (displayException, IOException, try)
 
 data RunContext = RunContext
-  { runCurrentThread :: Maybe RemoteThreadId
-  , runLastCommand :: Maybe Command
+  { runLastCommand :: Maybe String
+    -- ^ Repeated on empty input, see 'repeatable'
+  , pendingInput :: [String]
+    -- ^ Lines to read before asking the user
   }
 
 -- | Interactive debugging monad
-type InteractiveDM a = InputT (RWST RunOptions () RunContext Debugger) a
-
-data InteractiveLog
-  = IDebuggerLog DebuggerLog
-  | ISessionSetupLog (WithSeverity SessionSetupLog)
+type InteractiveDM a = InputT (RWST ScriptRuntime () RunContext IO) a
 
 -- | Run it
-runIDM :: LogAction IO InteractiveLog
+runIDM :: LogAction IO InteractiveLog -> Supervisor
        -> String   -- ^ entryPoint
        -> FilePath -- ^ entryFile
        -> [String] -- ^ entryArgs
@@ -54,202 +44,120 @@ runIDM :: LogAction IO InteractiveLog
        -> RunDebuggerSettings
        -> InteractiveDM a
        -> IO a
-runIDM logger runEntryPoint entryFile runEntryArgs extraGhcArgs cradleFile runConf act = do
-  runProjectRoot <- mkAbsolute <$> getCurrentDirectory
+runIDM logger sup runEntryPoint runEntryFile runArgs extraGhcArgs cradleFile runConf act = do
+  projectRoot <- mkAbsolute <$> getCurrentDirectory
 
-  let hieBiosLogger = contramap ISessionSetupLog logger
-  let runEntryFile = runProjectRoot /> entryFile
+  let entryFile = projectRoot /> runEntryFile
 
-  entryFileExists <- doesFileExist (unAbs runEntryFile)
-  when (not entryFileExists) $ do
-    exitWithMsg $ "Entry file \"" ++ (unAbs runEntryFile) ++ "\" does not exist or is a directory."
+  entryFileExists <- doesFileExist (unAbs entryFile)
+  unless entryFileExists $
+    exitWithMsg $ "Entry file \"" ++ unAbs entryFile ++ "\" does not exist or is a directory."
 
-  hieDebugRunner hieBiosLogger (DebugRunnerConf (unAbs runProjectRoot) entryFile extraGhcArgs cradleFile) >>= \case
-    Left e               -> exitWithMsg e
-    Right (_ghcInvocation, debugRunner)
-                         -> do
-      let debugRec = contramap IDebuggerLog logger
+  let dbgRunConf = DebugRunnerConf (unAbs projectRoot) (unAbs entryFile) extraGhcArgs cradleFile
+  let entryPoint
+        | runEntryPoint == "main" = MainEntry Nothing
+        | otherwise            = FunctionEntry runEntryPoint
+  let dbgExecArgs = DebugExecutionArgs {..}
+  scriptRuntime <- initScriptRuntime logger sup dbgRunConf runConf dbgExecArgs
+  historyDir <- getXdgDirectory XdgState "hdb"
+  createDirectoryIfMissing True historyDir
+  let settings = (setComplete noCompletion defaultSettings)
+        { historyFile = Just (historyDir </> "history") }
+  sessionInput <- readSessionFile (unAbs (projectRoot /> ".hdb-session"))
+  fst <$> evalRWST (runInputT settings act)
+                   scriptRuntime
+                   (RunContext { runLastCommand = Nothing, pendingInput = sessionInput })
 
-      runDebugger debugRec debugRunner runConf $
-        fmap fst $
-          evalRWST (runInputT (setComplete noCompletion defaultSettings) act)
-                   (RunOptions { runProjectRoot, runEntryFile, runEntryPoint, runEntryArgs })
-                   (RunContext { runLastCommand = Nothing, runCurrentThread = Nothing } )
-  where
-    exitWithMsg txt = do
-      hPutStrLn stderr txt
-      exitWith (ExitFailure 33)
+-- | The non-blank lines of the file, if it exists.
+readSessionFile :: FilePath -> IO [String]
+readSessionFile fp = do
+  exists <- doesFileExist fp
+  if exists
+    then readScriptFile fp
+    else pure []
 
-  --   completeF = completeWordWithPrev Nothing filenameWordBreakChars $
-  --     \(reverse -> previous) word -> do
-  --       let comp_words = words previous ++ [word]
-  --           comp_cword = length comp_words
-  --       case execParserPure parserPrefs cmdParserInfo
-  --           ("--bash-completion-index":show comp_cword:
-  --             concat (zipWith (\fl a -> [fl, show a]) (repeat "--bash-completion-word") comp_words)) of
-  --         CompletionInvoked CompletionResult{execCompletion} ->
-  --           map simpleCompletion . words <$> liftIO (execCompletion "")
-  --         _ -> return []
+-- | The non-blank lines of the file.
+readScriptFile :: FilePath -> IO [String]
+readScriptFile fp = filter (not . all isSpace) . lines <$> readFile' fp
 
 -- | Run the interactive command-line debugger
 debugInteractive :: InteractiveDM ()
 debugInteractive = withInterrupt loop
   where
     loop = handleInterrupt loop $ do
-      minput <- getInputLine "(hdb) "
-      case minput of
-        Nothing -> outputStrLn "Exiting..." >> liftIO (exitWith ExitSuccess)
-        Just "" -> do
-          lift (gets runLastCommand) >>= \case
-            Nothing -> return ()
-            Just cmd -> do
-              out <- lift . lift $ execute cmd -- repeat last command
-              printResponse out
+      getInput >>= \case
+        Nothing -> exit
+        Just "" -> lift (gets runLastCommand) >>= mapM_ run
         Just input -> do
-          mcmd <- parseCmd input
-          case mcmd of
-            Nothing -> return ()
-            Just Exit -> outputStrLn "Exiting..." >> liftIO (exitWith ExitSuccess)
-            Just (Do cmd) -> do
-              lift $ modify (\ o -> o { runLastCommand = Just cmd })
-              out <- lift . lift $ execute cmd
-              printResponse out
+          lift $ modify (\c -> c { runLastCommand = input <$ guard (repeatable input) })
+          run input
       loop
+    run input = parseCmd input >>= \case
+      Nothing -> pure ()
+      Just Exit -> exit
+      Just (Do cmd) -> interpretCmd cmd
+    exit = outputStrLn "Exiting..." >> liftIO (exitWith ExitSuccess)
 
-showExceptionDetails :: RemoteThreadId -> InteractiveDM ()
-showExceptionDetails tid = do
-  infoResp <- lift . lift $ execute (GetExceptionInfo tid)
-  case infoResp of
-    GotExceptionInfo exc_info -> outputStrLn $ renderExceptionInfo exc_info
-    _ -> pure ()
-  stackResp <- lift . lift $ execute (GetStacktrace tid)
-  case stackResp of
-    GotStacktrace (frame:_) ->
-      outputStrLn $
-        "Exception location: " ++ renderSourceSpan (frame.sourceSpan)
-    _ -> outputStrLn "Exception location: <unknown>"
+-- | Commands which an empty input repeats.
+repeatable :: String -> Bool
+repeatable input = case words input of
+  [w] -> w `elem` ["next", "step", "finish", "continue"]
+  [w, n] -> w `elem` ["up", "down"] && all isDigit n
+  _ -> False
 
---------------------------------------------------------------------------------
--- Printing
---------------------------------------------------------------------------------
-
-printResponse :: Response -> InteractiveDM ()
-printResponse = \case
-  DidEval er -> outputStrLn (showEvalResult er)
-      -- don't remember thread context for eval requests
-      --
-      -- FIXME: we should track which threads we've started and which have been
-      -- stopped per-thread rather than with a global one, then we could do
-      -- this more uniformly.
-  DidSetBreakpoint bf       -> outputStrLn $ show bf
-  DidRemoveBreakpoint bf    -> outputStrLn $ show bf
-  DidGetBreakpoints mb_span -> outputStrLn $ show mb_span
-  DidClearBreakpoints -> outputStrLn "Cleared all breakpoints."
-  DidResume er -> outputEvalResult er
-  DidExec er -> outputEvalResult er
-  DidTerminate b -> outputStrLn $ if b then "Terminated." else "Could not terminate."
-  GotThreads threads -> outputStrLn $ show threads
-  GotStacktrace stackframes -> outputStrLn $ show stackframes
-  GotScopes scopeinfos -> outputStrLn $ show scopeinfos
-  GotVariables vis -> outputVariables vis
-  GotExceptionInfo exc_info -> outputStrLn $ renderExceptionInfo exc_info
-  Aborted err_str -> outputStrLn ("Aborted: " ++ err_str)
-  NonFatalError err_str -> outputStrLn ("Encountered error: " ++ err_str)
-  Initialised -> pure ()
+-- | Read a line, or the lines between @:{@ and @:}@ joined with newlines.
+getInput :: InteractiveDM (Maybe String)
+getInput = readLine "(hdb) " >>= \case
+  Just ":{" -> fmap (intercalate "\n") <$> block
+  input -> pure input
   where
-    outputEvalResult er = do
-      case er of
-        EvalStopped{breakThread} -> do
-          cmd <- lift $ gets runLastCommand
-          if isStepCmd cmd then do
-             -- Always print the stopped scope if stopped?
-             -- FIXME: Figure out the CLI interface.
-             out <- lift . lift $ execute (GetScopes breakThread 0)
-             printResponse out
-          else do
-             outputStrLn (showEvalResult er)
-        _ -> outputStrLn (showEvalResult er)
-      maybeShowException er
-      rememberThreadContext er
+    block = readLine "(hdb)| " >>= \case
+      Nothing   -> pure Nothing
+      Just ":}" -> pure (Just [])
+      Just l    -> fmap (l :) <$> block
 
-    maybeShowException EvalStopped{breakId = Nothing, breakThread=tid} =
-      showExceptionDetails tid
-    maybeShowException _ = pure ()
+-- | Take a pending line, or read one from the user.
+readLine :: String -> InteractiveDM (Maybe String)
+readLine prompt = lift (gets pendingInput) >>= \case
+  l : ls -> Just l <$ lift (modify (\c -> c { pendingInput = ls }))
+  []     -> getInputLine prompt
 
-    rememberThreadContext er =
-      case er of
-        EvalCompleted{} -> lift $ modify' (\ ctx -> ctx { runCurrentThread = Nothing } )
-        EvalException{} -> pure () -- TODO: exceptions are still not signaling per-thread
-        EvalStopped{breakThread} -> lift $ modify' (\ ctx -> ctx { runCurrentThread = Just breakThread } )
-        EvalAbortedWith{} -> lift $ modify' (\ ctx -> ctx { runCurrentThread = Nothing } )
-
-    outputVariables (ForcedVariable var) = outputVariables (VariableFields [var])
-    outputVariables (VariableFields vars) = do
-       ctx <- lift get
-       case runCurrentThread ctx of
-         Just threadId ->
-          mapM_ (outputVarWithFields  threadId 0) vars
-         Nothing -> error "no thread id"
-
-    outputVarWithFields threadId frameIx var = do
-      outputStrLn (showVarInfo var)
-      fields <- fetchFields threadId frameIx var
-      mapM_ (outputStrLn . ("  " ++) . showVarInfo) fields
-
-    fetchFields _ _ VarInfo{varRef = NoVariables} = pure []
-    fetchFields threadId frameIx VarInfo{varRef = ref@(SpecificVariable _), ..} = do
-      resp <- lift . lift $ execute (GetVariables threadId frameIx ref)
-      case resp of
-        GotVariables res -> pure (variableResultToList res)
-        Aborted err -> outputStrLn ("Failed to fetch fields for " ++ varName ++ ": " ++ err) >> pure []
-        _ -> outputStrLn ("Unexpected response when fetching fields for " ++ varName) >> pure []
-    fetchFields _ _ _ = pure []
-
-    isStepCmd (Just (DoResume _ s _))
-      | ResumeNoStep <- s = False
-      | otherwise         = True
-    isStepCmd _           = False
-
-showEvalResult :: EvalResult -> String
-showEvalResult (EvalCompleted{..}) = resultVal
-showEvalResult (EvalException{..}) = resultVal
-showEvalResult (EvalStopped{}) = "Stopped at breakpoint"
-showEvalResult (EvalAbortedWith err) = "Aborted: " ++ err
-
-showVarInfoResult :: VariableResult -> String
-showVarInfoResult (ForcedVariable vi) = showVarInfo vi
-showVarInfoResult (VariableFields vis) = unlines $ map showVarInfo vis
-
-showVarInfo :: VarInfo -> String
-showVarInfo VarInfo{..} = unwords [varName, ":", varType, "=", varValue]
-
-renderSourceSpan :: SourceSpan -> String
-renderSourceSpan SourceSpan{..} =
-  unAbs file ++ ":" ++ show startLine ++ ":" ++ show startCol
-
-renderExceptionInfo :: ExceptionInfo -> String
-renderExceptionInfo = unlines . go 0
+interpretCmd :: Either ReplCommand ScriptCommand -> InteractiveDM ()
+interpretCmd = \case
+  Right scmd -> send scmd
+  Left (Print s) -> send $ ScriptCommand $ "print " ++ show s
+  Left Break{..} -> send $ ScriptCommand $ unwords
+    [ "breakWithOpts", breakpointExpr brk
+    , "BreakOpts {"
+      ++ "breakHitCount = (" ++ show hitCount ++ "), "
+      ++ "breakCondition = (" ++ show condition ++ "), "
+      ++ "breakLogMessage = (" ++ show logMessage ++ ")}" ]
+  Left (DeleteBP bp) -> send $ ScriptCommand $ "deleteWith " ++ breakpointExpr bp
+  Left (Source fp) -> liftIO (try (readScriptFile (unAbs fp))) >>= \case
+    Left (e :: IOException) -> outputStrLn (displayException e)
+    Right ls -> lift $ modify (\c -> c { pendingInput = ls ++ pendingInput c })
   where
-    go depth exInfo =
-      let indent = replicate (depth * 2) ' '
-          typeLine = indent ++ "Exception: " ++ exceptionInfoTypeName exInfo
-          messageLine = indent ++ "Message: " ++ exceptionInfoMessage exInfo
-          ctxLine = case exceptionInfoContext exInfo of
-            Nothing -> indent ++ "Call stack: <unavailable>"
-            Just ctx -> indent ++ "Call stack:\n" ++ indentMultiline (depth + 1) ctx
-          innerLines = case exceptionInfoInner exInfo of
-            [] -> []
-            xs -> (indent ++ "Inner exceptions:") : concatMap (go (depth + 1)) xs
-      in typeLine : messageLine : ctxLine : innerLines
+    send scmd = do
+      ScriptRuntime{..} <- lift ask
+      liftIO $ sendScriptCommand scmd
 
-    indentMultiline depth txt =
-      let pref = replicate (depth * 2) ' '
-      in intercalate "\n" (map (pref ++) (lines txt))
+-- 'AbsFilePath' shows as a 'String' literal, so we can't use 'show'.
+breakpointExpr :: Breakpoint -> String
+breakpointExpr bp = "(" ++ expr ++ ")"
+  where
+    expr = case bp of
+      ModuleBreak{..} -> unwords
+        [ "ModuleBreak", "(mkAbsolute " ++ show (unAbs path) ++ ")"
+        , show lineNum, "(" ++ show columnNum ++ ")" ]
+      FunctionBreak{..} -> "FunctionBreak " ++ show function
+      OnExceptionsBreak -> "OnExceptionsBreak"
+      OnUncaughtExceptionsBreak -> "OnUncaughtExceptionsBreak"
 
 --------------------------------------------------------------------------------
 -- Command parser
 --------------------------------------------------------------------------------
 
+-- TODO: adapt to a QuasiQuote ?
 breakpointParser :: AbsFilePath -> Parser Breakpoint
 breakpointParser root =
   ( ModuleBreak
@@ -292,127 +200,67 @@ hitCountBreakParser =
    <> metavar "N:INT"
    <> help "Ignore first N:INT times this breakpoint is hit" ))
 
-data OrExit a = Do a
-              | Exit
-  deriving Functor
+data OrExit a = Do a | Exit
 
-runParser :: RunOptions -> Parser Command
-runParser opts =
-  -- just some args
-  (DebugExecution (mkEntry (runEntryPoint opts)) (runEntryFile opts) <$> parseSomeArgs)
-  -- just "run"
-  <|> (pure $ DebugExecution (mkEntry (runEntryPoint opts)) (runEntryFile opts) (runEntryArgs opts))
-  where
-    _parseEntry =
-      fmap mkEntry $
-      option str
-        ( long "entry"
-        <> short 'e'
-        <> metavar "FUNCTION_NAME"
-        <> help "Run with this entry point"
-        )
-    parseSomeArgs =
-      some ( argument str
-        ( metavar "ARGS" <> help "Arguments to pass to the entry point. If empty, the arguments given at the debugger invocation are used." ) )
-    mkEntry entry
-      | entry == "main" = MainEntry Nothing
-      | otherwise = FunctionEntry (runEntryPoint opts)
+-- | TODO: handle this as part of issue #144
+logMessageParser :: Parser (Maybe String)
+logMessageParser = pure Nothing
 
--- | Combined parser for 'Command'
-cmdParser :: RunOptions -> RunContext -> Parser (OrExit Command)
-cmdParser opts ctx = hsubparser
+-- | Parse command line arguments
+parseCmd :: String -> InteractiveDM (Maybe (OrExit (Either ReplCommand ScriptCommand)))
+parseCmd input = do
+  opts <- lift $ asks debugExecutionArgs
+  case execParserPure parserPrefs (cmdParserInfo opts) (words input) of
+    Success Exit -> pure $ Just Exit
+    Success (Do cmd) -> pure $ Just $ Do $ Left cmd
+    Failure _bad ->
+      -- TODO: debug log bad or figure out how to integrate it as error.
+      pure $ Just $ Do $ Right $ ScriptCommand input
+    _ -> outputStrLn "Unsupported command parsing mode" >> pure Nothing
+
+parserPrefs :: ParserPrefs
+parserPrefs = prefs (disambiguate <> showHelpOnError <> showHelpOnEmpty)
+
+data ReplCommand
+  = Print String
+  | Break
+    { brk :: Breakpoint
+    , hitCount :: Maybe Int
+      -- ^ Stop after N hits (if @isJust condition@, count down only when @eval condition == True@)
+    , condition :: Maybe String
+      -- ^ Stop if condition evaluates to True
+    , logMessage :: Maybe String
+      -- ^ Log only if @condition@ (and @hitCondition@ when supported) are @True@.
+    }
+  | DeleteBP Breakpoint
+  | Source AbsFilePath
+
+-- | Combined parser for 'ReplCommand'
+cmdParser :: DebugExecutionArgs -> Parser (OrExit ReplCommand)
+cmdParser opts = hsubparser
    (
     Options.Applicative.command "delete"
-    ( info (Do . DelBreakpoint <$> breakpointParser (runProjectRoot opts))
+    ( info (Do . DeleteBP <$> breakpointParser (projectRoot opts))
       ( progDesc "Delete a breakpoint" ) )
   <>
-    Options.Applicative.command "run"
-    ( info (Do <$> runParser opts)
-      ( progDesc "Run the debuggee" ) )
-  <>
-    Options.Applicative.command "next"
-    ( info (pure $ Do $ DoResume (fromJust ctx.runCurrentThread) ResumeStepLocal ResumeTheWorld)
-      ( progDesc "Step over to the next line" ) )
-  <>
-    Options.Applicative.command "step"
-    ( info (pure $ Do $ DoResume (fromJust ctx.runCurrentThread) ResumeSingleStep ResumeTheWorld)
-      ( progDesc "Step-in to the next immediate location" ) )
-  <>
-    Options.Applicative.command "finish"
-    ( info (pure $ Do $ DoResume (fromJust ctx.runCurrentThread) ResumeStepOut ResumeTheWorld)
-      ( progDesc "Step-out of the current function into the caller/its continuation" ) )
-  <>
-    Options.Applicative.command "continue"
-    ( info (pure $ Do $ DoResume (fromJust ctx.runCurrentThread) ResumeNoStep ResumeTheWorld)
-      ( progDesc "Continue executing from the current breakpoint" ) )
-  <>
     Options.Applicative.command "print"
-    ( info (Do . DoEval ((,0) <$> ctx.runCurrentThread) . unwords <$> many (argument str ( metavar "EXPRESSION"
+    ( info (Do . Print . unwords <$> many (argument str ( metavar "EXPRESSION"
      <> help "Expression to evaluate in the current context" )))
       ( progDesc "Evaluate an expression in the current context" ) )
   <>
     Options.Applicative.command "exit"
     ( info (pure Exit)
       ( progDesc "Terminate and exit the debugger session" ) )
-  <>
-    Options.Applicative.command "threads"
-    ( info (pure $ Do GetThreads)
-      ( progDesc "Print all user threads" ) )
-  <>
-    Options.Applicative.command "backtrace"
-    ( info (Do <$> stackTraceParser ctx <**> helper)
-      ( progDesc "Print stack trace" ) )
-  <>
-    Options.Applicative.command "variables"
-    ( info (Do <$> variablesParser ctx <**> helper)
-      ( progDesc "Print local variables" ) )
   <> Options.Applicative.command "break"
-    ( info (Do <$> (SetBreakpoint <$> breakpointParser (runProjectRoot opts) <*> hitCountBreakParser <*> conditionalBreakParser <*> logMessageParser))
+    ( info (Do <$> (Break <$> breakpointParser (projectRoot opts) <*> hitCountBreakParser <*> conditionalBreakParser <*> logMessageParser))
       ( progDesc "Set a breakpoint" ) )
+  <> Options.Applicative.command "source"
+    ( info (Do . Source <$> argument ((projectRoot opts />) <$> str)
+        ( metavar "FILE" <> help "File with one command per line" ))
+      ( progDesc "Run the commands in FILE, as if typed at the prompt" ) )
   )
 
--- | TODO: handle this as part of issue #144
-logMessageParser :: Parser (Maybe String)
-logMessageParser = pure Nothing
-
-stackTraceParser :: RunContext -> Parser Command
-stackTraceParser ctx =
-  GetStacktrace <$> threadIdParser ctx "Print backtrace of THREAD_ID. Defaults to current thread at breakpoint."
-
-variablesParser :: RunContext -> Parser Command
-variablesParser ctx =
-  GetVariables
-    <$> threadIdParser ctx "Show variables of THREAD_ID. Defaults to current thread at breakpoint."
-    <*> pure 0
-    <*> pure LocalVariables
-
-threadIdParser :: RunContext -> String -> Parser RemoteThreadId
-threadIdParser ctx helpMsg =
-     RemoteThreadId <$> argument auto (metavar "THREAD_ID" <> help helpMsg)
- <|> Maybe.maybe (empty <**> abortOption (ErrorMsg "Not stopped at a Breakpoint") mempty) pure (runCurrentThread ctx)
-
 -- | Main parser info
-cmdParserInfo :: RunOptions -> RunContext -> ParserInfo (OrExit Command)
-cmdParserInfo opts ctx = info (cmdParser opts ctx)
-  ( fullDesc )
+cmdParserInfo :: DebugExecutionArgs -> ParserInfo (OrExit ReplCommand)
+cmdParserInfo opts = info (cmdParser opts) fullDesc
 
--- | Parse command line arguments
-parseCmd :: String -> InteractiveDM (Maybe (OrExit Command))
-parseCmd input = do
-  opts <- lift ask
-  ctx <- lift get
-  let
-    res = execParserPure
-     parserPrefs
-     (cmdParserInfo opts ctx)
-     (words input)
-   in case res of
-    Success cmd ->
-      return (Just cmd)
-    Failure bad ->
-      let (msg, _exit) = renderFailure bad "(hdb)"
-       in outputStrLn msg >> pure Nothing
-    _ -> outputStrLn "Unsupported command parsing mode" >> pure Nothing
-
-parserPrefs :: ParserPrefs
-parserPrefs = prefs (disambiguate <> showHelpOnError <> showHelpOnEmpty)

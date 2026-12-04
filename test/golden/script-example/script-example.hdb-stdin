@@ -1,0 +1,54 @@
+let txs = ["+50", "-30", "%5", "+20", "-40", "-50", "+10"]
+:{
+let crashes k = do
+      r <- runWith (take k txs)
+      pure $ case r of
+        ExceptionThrown _ -> True
+        _ -> False
+:}
+:{
+let bisect lo hi
+      | lo >= hi = pure lo
+      | otherwise = do
+          let mid = (lo + hi) `div` 2
+          c <- crashes mid
+          if c then bisect lo mid else bisect (mid + 1) hi
+:}
+n <- bisect 0 (length txs)
+outputStrLn ("shortest crashing input: " ++ show (take n txs))
+:{
+let spec b t = case t of
+      '+':x -> b + read x
+      '-':x -> b - read x
+      '%':x -> b - b * read x `div` 100
+      _ -> b
+:}
+:{
+let value e = do
+      Completed (Value v _ _ _) <- print e
+      pure (read v)
+:}
+:{
+let observe = do
+      b <- value "bal"
+      t <- value "t"
+      got <- value "apply bal t"
+      pure (b :: Int, t :: String, got :: Int)
+:}
+:{
+let hunt = do
+      (b, t, got) <- observe
+      if got == spec b t
+        then do
+          r <- continue
+          case r of
+            Stopped _ -> hunt
+            _ -> outputStrLn ("no divergence, finished with: " ++ show r)
+        else outputStrLn ("diverged: " ++ show t ++ " on balance " ++ show b
+                          ++ " gives " ++ show got ++ ", the spec says " ++ show (spec b t))
+:}
+break Main.hs 20
+runWith (take n txs)
+hunt
+print bal - bal * 5 `div` 100
+continue

@@ -1,0 +1,4 @@
+#!/bin/sh
+
+# `run.hdb` sources `greet.hdb`, so `greet` is defined before `break`.
+$HDB -v0 Main.hs < source.hdb-stdin 2>&1 | grep -v '] Compiling'

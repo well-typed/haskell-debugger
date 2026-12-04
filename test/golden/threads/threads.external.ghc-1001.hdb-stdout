@@ -1,0 +1,7 @@
+(hdb) BreakFound {changed = True, breakId = [InternalBreakpointId Main 5], sourceSpan = SourceSpan {file = "<TEMPORARY-DIRECTORY>/Main.hs", startLine = 11, endLine = 11, startCol = 3, endCol = 18}}
+(hdb) Stopped at breakpoint
+(hdb) [DebuggeeThread {tId = RemoteThreadId {remoteThreadIntRef = <N>}, tName = Just <Thread Name>},DebuggeeThread {tId = RemoteThreadId {remoteThreadIntRef = <N>}, tName = Just <Thread Name>}]
+(hdb) done
+()
+(hdb) []
+(hdb) Exiting...

@@ -1,0 +1,7 @@
+(hdb) hello sourced
+BreakFound {changed = True, breakId = [InternalBreakpointId Main 1], sourceSpan = SourceSpan {file = "<TEMPORARY-DIRECTORY>/Main.hs", startLine = 6, endLine = 6, startCol = 3, endCol = 16}}
+Stopped at breakpoint
+(hdb) 41
+(hdb) hello stdin
+(hdb) <TEMPORARY-DIRECTORY>/missing.hdb: withFile: does not exist (No such file or directory)
+(hdb) Exiting...

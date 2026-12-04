@@ -1,0 +1,10 @@
+:{
+let greet name = do
+      outputStrLn ("hello " ++ name)
+      outputStrLn "bye"
+:}
+greet "hdb"
+:{
+print
+  1 + 2
+:}

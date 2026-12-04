@@ -1,0 +1,5 @@
+print show (map fromEnum "\"\\\t")
+print length "\t\n"
+break Main.hs 7
+run
+print greeting == "hello\tworld"

@@ -1,0 +1,7 @@
+#!/bin/sh
+
+# The stack frames and scopes are cut down to their location.
+$HDB -v0 Main.hs < list.hdb-stdin 2>&1 | grep -v '] Compiling' \
+  | sed -E \
+    -e 's/StackFrame \{.*, ix = ([0-9]+), frame = DbgStackFrame \{name = "([^"]*)".*/frame \1: \2/' \
+    -e 's/\[ScopeInfo \{kind = LocalVariablesScope, sourceSpan = SourceSpan \{[^}]*startLine = ([0-9]+), endLine = ([0-9]+), startCol = ([0-9]+), endCol = ([0-9]+)\}.*/stopped at \1:\3-\2:\4/'

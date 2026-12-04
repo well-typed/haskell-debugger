@@ -1,0 +1,9 @@
+(hdb) Not stopped at a breakpoint
+(hdb) Not stopped at a breakpoint
+(hdb) BreakFound {changed = True, breakId = [InternalBreakpointId Main 3], sourceSpan = SourceSpan {file = "<TEMPORARY-DIRECTORY>/Main.hs", startLine = 5, endLine = 5, startCol = 3, endCol = 19}}
+(hdb) (hdb) hello
+bye
+(hdb) [ERROR] Evaluation only supported in stopped threads.
+Encountered error: Evaluation only supported in stopped threads.
+(hdb) ()
+(hdb) Exiting...
