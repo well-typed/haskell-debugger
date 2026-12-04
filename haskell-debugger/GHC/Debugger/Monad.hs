@@ -325,19 +325,20 @@ The Ghc monad execution (under `runGhc`) sometimes terminates abruptly:
 - When there is some exception thrown in the Ghc monad itself
 
 GHC wraps the `Ghc` action run with `withCleanupSession`, which is responsible
-for e.g. removing temporary files and cleanly terminating the external
-interpreter process, if one is being used.
+for e.g. removing temporary files, and, more importantly for us, cleanly
+terminating the external interpreter process, if one is being used.
 
 GHC first checks with `getProcessExitCode` the status of the external
-interpreter, does nothing if there is some exit status, and kills the external
-process otherwise.
+interpreter, do nothing if there was some exit status, and kill the external
+process otherwise. We still support versions of GHC that do this.
 
-However, this check is incorrect(!) when the external interpreter process is
+However, that check is incorrect(!) when the external interpreter process is
 not a child of this process (which will happen in the runInTerminal external
-interpreter case). `getProcessExitCode` should error with `ECHILD` in this case
-(see `man 2 wait`), even if it doesn't yet (see process#359).
-Note that `getProcessExitCode` is also called when handling any I/O or parsing
-error during communication with the external interpreter.
+interpreter case, where the external interpreter is spawned by VS Code).
+`getProcessExitCode` should error with `ECHILD` in this case (see `man 2
+wait`), even if it doesn't yet (see process#359). Note that
+`getProcessExitCode` is also called when handling any I/O or parsing error
+during communication with the external interpreter.
 
 Therefore, the debugger must step in and make sure the external interpreter is
 exited cleanly, WITHOUT resorting to `getProcessExitCode`. To this effect, we
@@ -359,6 +360,7 @@ UserInterrupt exception to its server loop thread. Then two things can happen:
 - if waiting for debuggee to stop running, the UserInterrupt
   will be redirected to the user code thread.
 - otherwise, the UserInterrupt will be ignored.
+With GHC_HAS_MULTITHREADED_DBG, the signal will always be ignored by iserv.
 
 In the first case, the debuggee might just ignore the UserInterrupt, in which
 case the server loop is again stuck waiting for the debuggee to end. Repeating
@@ -481,6 +483,7 @@ cleanupInterp l mode = do
                 case er of
                   Right r -> k r
                   Left x
+                    -- TODO: or PipeClosed..
                     | isPipeClosedError x -> do
                       l <& DebuggerSessionLog Debug (T.pack $ displayExceptionWithInfo x)
                       success
@@ -492,9 +495,13 @@ cleanupInterp l mode = do
             -- errors and the exception handling in sendMessage.
             let pipe = i.instProcess.interpPipe
 
+#if GHC_HAS_MULTITHREADED_DBG
+            handlePipeException (sendMessage ...) ... -- TODO
+#else
             -- We `writePipe` rather than `sendMessage` to avoid the exception
             -- handling logic in the latter.
             handlePipeException (writePipe pipe (putMessage Shutdown)) $ \() -> do
+#endif
 
             -- We wrote Shutdown, which does not send a reply.
             --
