@@ -40,6 +40,10 @@ extra-source-files: haskell-debugger-view/src/GHC/Debugger/View/Class.hs
                     haskell-debugger-view/haskell-debugger-view.cabal
                     haskell-debugger-view/LICENSE
                     haskell-debugger-view/CHANGELOG.md
+                    haskell-debugger-script/src/GHC/Debugger/Interface/Messages.hs
+                    haskell-debugger-script/src/GHC/Debugger/Script.hs
+                    haskell-debugger-script/haskell-debugger-script.cabal
+                    haskell-debugger-script/LICENSE
 
                     -- Should probably be extra extra-files but that requires cabal 3.14
                     test/golden/**/*.hs
@@ -341,6 +345,7 @@ test-suite haskell-debugger-test
                       Test.DAP.Messages.Parser,
                       Test.DAP.Orphans,
                       Test.Utils,
+                      Test.ScriptUnit,
 
                       Test.Integration.RunInTerminal,
                       Test.Integration.Scopes,
@@ -362,6 +367,7 @@ test-suite haskell-debugger-test
         base >=4.14,
         async,
         haskell-debugger,
+        ghc,
         bytestring, text,
         containers,
         directory,

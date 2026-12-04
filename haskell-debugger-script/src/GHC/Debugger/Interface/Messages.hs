@@ -22,9 +22,12 @@ import System.FilePath (isAbsolute, (</>), normalise)
 import Control.Exception (assert)
 import qualified GHC.Exts.Heap.Closures as Heap
 import GHC.Generics
+import GHC.Driver.DynFlags
 import GHC.Data.FastString (bytesFS, mkFastStringByteString)
 import qualified GHC.Unit as GHC
 import qualified GHC.Plugins as GHC
+import System.OsString (OsString)
+import qualified System.OsString as OsString
 
 {-
 Note [Paths should be made absolute at the source]
@@ -115,6 +118,9 @@ data Command
 
   -- | Get information about the current exception (if any) on a thread.
   | GetExceptionInfo RemoteThreadId
+
+  -- | Get information about ghc session used.
+  | GetGhcSessionInfo
 
   -- | Evaluate an expression at the current breakpoint.
   --
@@ -364,6 +370,7 @@ data Response
   | GotScopes [ScopeInfo]
   | GotVariables VariableResult
   | GotExceptionInfo ExceptionInfo
+  | GotGhcSessionInfo GhcSessionInfo
   | Aborted String
   | NonFatalError String
   | Initialised
@@ -487,6 +494,12 @@ data ExceptionInfo = ExceptionInfo
   deriving stock (Show, Generic)
   deriving anyclass (Binary)
 
+data GhcSessionInfo = GhcSessionInfo
+  { ghcSessionPackageDBs :: [PackageDBFlag]
+  }
+  deriving stock (Show, Generic)
+  deriving anyclass (Binary)
+
 --------------------------------------------------------------------------------
 -- Instances
 --------------------------------------------------------------------------------
@@ -494,7 +507,21 @@ data ExceptionInfo = ExceptionInfo
 instance Show GHC.InternalBreakpointId where
   show (GHC.InternalBreakpointId m ix) = "InternalBreakpointId " ++ GHC.showPprUnsafe m ++ " " ++ show ix
 
+deriving stock instance Show PkgDbRef
+deriving stock instance Generic PkgDbRef
+deriving anyclass instance Binary PkgDbRef
+
+deriving stock instance Show PackageDBFlag
+deriving stock instance Generic PackageDBFlag
+deriving anyclass instance Binary PackageDBFlag
+
 -- ** Binary instances for GHC types
+
+-- | Needed for 'PkgDbRef' on GHCs where 'PkgDbPath' takes an @OsPath@.
+-- Each platform code unit is stored as one 'Char', which round-trips exactly.
+instance Binary OsString where
+  put = put . map OsString.toChar . OsString.unpack
+  get = OsString.pack . map OsString.unsafeFromChar <$> get
 
 -- | Serialised as its UTF-8 encoding.
 instance Binary GHC.FastString where
