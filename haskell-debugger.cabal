@@ -148,6 +148,7 @@ library
 
                       GHC.Debugger.Session,
                       GHC.Debugger.Session.Builtin,
+                      GHC.Debugger.Session.IOBreakpoints,
  
                       -- Data structures
                       GHC.Debugger.Data.BreakpointMap,

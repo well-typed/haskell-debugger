@@ -5,6 +5,9 @@
 * The DAP server listens on 127.0.0.1 instead of 0.0.0.0 by default, so
   other machines cannot connect to it. Set `DAP_HOST=0.0.0.0` to get the old
   behavior.
+* A breakpoint on an IO action in a loop, for example in `forever` or
+  `replicateM_`, now stops each time the loop runs the action, and not only
+  the first time (#363).
 
 ## 0.15.0.0 -- 2026-11-23
 
