@@ -15,8 +15,13 @@ module GHC.Debugger.Session.IOBreakpoints
   ( ioBreakpointsPlugin
   ) where
 
+#if MIN_VERSION_ghc(10,1,0)
+import GHC.Builtin.KnownKeys (ioTyConKey)
+import GHC.Builtin.WiredIn.Prim (realWorldStatePrimTy)
+#else
 import GHC.Builtin.Names (ioTyConKey)
 import GHC.Builtin.Types.Prim (realWorldStatePrimTy)
+#endif
 import GHC.Fingerprint (fingerprintString)
 import GHC.Plugins
 import GHC.Types.Tickish (GenTickish (..))
