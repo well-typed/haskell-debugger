@@ -1,0 +1,7 @@
+break Main.hs 5
+break "Main.hs" 6 Nothing
+break Main.hs 7
+delete Main.hs 5
+delete "Main.hs" 7 Nothing
+run
+continue

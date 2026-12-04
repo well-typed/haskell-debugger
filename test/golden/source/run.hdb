@@ -1,0 +1,3 @@
+source greet.hdb
+break Main.hs 6
+run

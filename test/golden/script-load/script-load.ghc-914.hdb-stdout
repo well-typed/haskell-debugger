@@ -1,0 +1,38 @@
+(hdb) (hdb) LOADED
+(hdb) QUALIFIED
+(hdb) Error: <interactive>:1:14: error: [GHC-88464]
+    Variable not in scope: toUpper :: Char -> Char
+(hdb) hello
+hello
+[Finished,Finished]
+(hdb) Module Hunt is already loaded
+(hdb) <TEMPORARY-DIRECTORY>/Bad.hs:4:7: error: [GHC-83865]
+    * Couldn't match type `[Char]' with `Int'
+      Expected: Int
+        Actual: String
+    * In the expression: "not an Int"
+      In an equation for `bad': bad = "not an Int"
+(hdb) <TEMPORARY-DIRECTORY>/Bad.hs:4:7: error: [GHC-83865]
+    * Couldn't match type `[Char]' with `Int'
+      Expected: Int
+        Actual: String
+    * In the expression: "not an Int"
+      In an equation for `bad': bad = "not an Int"
+(hdb) <no location info>: error: [GHC-49196]
+    Can't find <TEMPORARY-DIRECTORY>/Missing.hs
+(hdb) (hdb) hdb: ^^ Could not load 'hdb_no_such_symbol', dependency unresolved. See top entry above. You might consider using --optimistic-linking
+
+Error: 
+GHC.ByteCode.Linker: can't find label
+During interactive linking, GHCi couldn't find the following symbol:
+  hdb_no_such_symbol
+This may be due to you not asking GHCi to load extra object files,
+archives or DLLs needed by your current session.  Restart GHCi, specifying
+the missing library using the -L/path/to/object/dir and -lmissinglibname
+flags, or simply by naming the relevant files on the GHCi command line.
+Alternatively, this link failure might indicate a bug in GHCi.
+If you suspect the latter, please report this as a GHC bug:
+  https://www.haskell.org/ghc/reportabug
+
+(hdb) still running
+(hdb) Exiting...

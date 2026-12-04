@@ -1,0 +1,6 @@
+(hdb) "[34,92,9]"
+(hdb) 2
+(hdb) BreakFound {changed = True, breakId = [InternalBreakpointId Main 0], sourceSpan = SourceSpan {file = "<TEMPORARY-DIRECTORY>/Main.hs", startLine = 7, endLine = 7, startCol = 8, endCol = 25}}
+(hdb) Stopped at breakpoint
+(hdb) True
+(hdb) Exiting...

@@ -1,5 +1,5 @@
-break Main.hs 9
-break Main.hs 3
+break "Main.hs" 9 Nothing
+break "Main.hs" 3 Nothing
 run
 print print (sort xs)
 print import Data.List

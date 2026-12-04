@@ -1,0 +1,7 @@
+next
+variables
+break Main.hs 5
+Stopped (Break _ t) <- run
+a <- resume (Thread (DebuggeeThread t Nothing))
+print "1"
+waitAny [a]

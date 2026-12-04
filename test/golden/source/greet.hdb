@@ -1,0 +1,6 @@
+:{
+let greet name =
+      outputStrLn ("hello " ++ name)
+:}
+
+greet "sourced"
