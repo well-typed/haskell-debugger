@@ -163,11 +163,12 @@ termToVarInfo fam_envs key term0 = do
 
     -- The simple case: The term is a a thunk...
     Suspension{} -> do
+      varRef <- SpecificVariable <$> registerTermKey key -- allows forcing the thunk
       return VarInfo
         { varName
         , varType
         , varValue = "_"
-        , varRef = SpecificVariable key -- allows forcing the thunk
+        , varRef
         , isThunk = True
         }
 
@@ -199,7 +200,7 @@ termToVarInfo fam_envs key term0 = do
           varRef <- do
             if hasDirectSubTerms term0
              then do
-                return (SpecificVariable key)
+                SpecificVariable <$> registerTermKey key
              else do
                 return NoVariables
 
@@ -213,7 +214,7 @@ termToVarInfo fam_envs key term0 = do
           varRef <-
             if varExpandable
             then do
-                return (SpecificVariable key)
+                SpecificVariable <$> registerTermKey key
              else do
                 return NoVariables
           return VarInfo

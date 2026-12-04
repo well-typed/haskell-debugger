@@ -31,10 +31,9 @@ import qualified GHC.Base
 import qualified GHC.Exts
 import qualified GHC.Exts.Heap as Heap
 import qualified GHC.Stack as Stack
-import GHC.Unit.Module
 import Control.Exception
 import System.Directory (getCurrentDirectory)
-import GHC.Debugger.Interface.Messages (SourceSpan (..), ExceptionInfo (..), AbsFilePath (unAbs), mkAbsolute, NoShow(..))
+import GHC.Debugger.Interface.Messages (ExceptionInfo (..), AbsFilePath, mkAbsolute, NoShow(..))
 import GHC.Debugger.Runtime.Interpreter.Types
 import Control.Exception.Context
 import Data.Typeable
@@ -281,55 +280,8 @@ instance Bin.Binary (Some Bin.Binary DbgInterpCmd) where
       _ -> fail ("Unknown debugger thread command tag: " ++ show tag)
 
 instance Bin.Binary (ThreadInfo RemoteRef)
-deriving instance Bin.Binary a => Bin.Binary (NoShow a)
-instance Bin.Binary (DbgStackFrameBCOArgs RemoteRef)
 instance Bin.Binary (StackFrameInfo RemoteRef)
 instance Bin.Binary Stack.SrcLoc
-instance Bin.Binary SourceSpan where
-  put SourceSpan{..} = do
-    Bin.put (unAbs file)
-    Bin.put startLine
-    Bin.put endLine
-    Bin.put startCol
-    Bin.put endCol
-
-  get = do
-    file <- mkAbsolute <$> Bin.get
-    startLine <- Bin.get
-    endLine <- Bin.get
-    startCol <- Bin.get
-    endCol <- Bin.get
-    pure SourceSpan{..}
-
-instance Bin.Binary ExceptionInfo where
-  put ExceptionInfo{..} = do
-    Bin.put exceptionInfoTypeName
-    Bin.put exceptionInfoFullTypeName
-    Bin.put exceptionInfoMessage
-    Bin.put exceptionInfoContext
-    Bin.put exceptionInfoSourceSpan
-    Bin.put exceptionInfoInner
-
-  get = do
-    exceptionInfoTypeName <- Bin.get
-    exceptionInfoFullTypeName <- Bin.get
-    exceptionInfoMessage <- Bin.get
-    exceptionInfoContext <- Bin.get
-    exceptionInfoSourceSpan <- Bin.get
-    exceptionInfoInner <- Bin.get
-    pure ExceptionInfo{..}
-
-instance Bin.Binary InternalBreakpointId where
-  put (InternalBreakpointId (Module (RealUnit (Definite unit)) name) ix) = do
-    Bin.put (unitString unit)
-    Bin.put (moduleNameString name)
-    Bin.put ix
-  put _ = error "indefinite units are not supported by haskell-debugger yet!"
-  get = do
-    unit <- stringToUnitId <$> Bin.get
-    name <- mkModuleName <$> Bin.get
-    ix   <- Bin.get
-    pure $ InternalBreakpointId (Module (RealUnit (Definite unit)) name) ix
 
 instance Bin.Binary ThreadStatus where
   put = \case
