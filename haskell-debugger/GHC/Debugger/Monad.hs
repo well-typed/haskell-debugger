@@ -372,6 +372,10 @@ unmasking.
 The sequence is modified for `terminateDebuggee` to just report the status
 rather signal with `sigKILL` when reaching 3.b again.
 
+In 5 years time, when all supported GHCs ship with a version of process that
+has process#359 fixed, and GHC catches ECHILD in `withCleanupSession`, then we
+can remove this note and all of `cleanupInterp`
+
 Note [Must explicitly expose module graph units]
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 `interactiveGhcDebugger` is our "current home unit", so its
