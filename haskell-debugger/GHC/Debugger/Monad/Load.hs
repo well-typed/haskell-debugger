@@ -190,14 +190,19 @@ doDownsweep reuse_mg = do
     -- Console" rather than "Output" DAP log.
     logger <- getLogger
     dflags <- hsc_dflags <$> getSession
-    let ghc_errs = fmap GhcDriverMessage (unionManyMessages errs_base)
-    liftIO $ printMessages logger (initPrintConfig dflags) (initDiagOpts dflags) ghc_errs
-#if MIN_VERSION_ghc(10,0,0)
-    throwErrors (initSourceErrorContext dflags) ghc_errs
-#else
-    throwErrors ghc_errs
-#endif
+    let errs = unionManyMessages errs_base
+    liftIO $ printMessages logger (initPrintConfig dflags) (initDiagOpts dflags) (GhcDriverMessage <$> errs)
+    throwDriverErrors errs
   return mod_graph
+
+throwDriverErrors :: GhcMonad m => DriverMessages -> m a
+#if MIN_VERSION_ghc(10,0,0)
+throwDriverErrors errs = do
+  dflags <- hsc_dflags <$> getSession
+  throwErrors (initSourceErrorContext dflags) (GhcDriverMessage <$> errs)
+#else
+throwDriverErrors errs = throwErrors (GhcDriverMessage <$> errs)
+#endif
 
 doLoad :: GhcMonad m => Maybe ModIfaceCache -> LoadHowMuch -> ModuleGraph -> m SuccessFlag
 doLoad if_cache how_much mg = do
