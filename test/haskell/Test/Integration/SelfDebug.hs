@@ -31,7 +31,7 @@ selfDebugDAPTest = do
   withTestDAPServer "." [] $ \test_dir server -> do -- Self-debug test copies project root to temp dir
     doesFileExist (test_dir </> "cabal.project") >>= \exists ->
       unless exists $ writeFile (test_dir </> "cabal.project")
-        "packages: . haskell-debugger-view\nallow-newer: ghc-bignum,containers,time,ghc,base,template-haskell"
+        "packages: . haskell-debugger-view haskell-debugger-script\nallow-newer: ghc-bignum,containers,time,ghc,base,template-haskell"
     let hieFileName = "hie-self-debug-test.yaml"
     doesFileExist (test_dir </> hieFileName) >>= \exists ->
       unless exists $ writeFile (test_dir </> hieFileName)
