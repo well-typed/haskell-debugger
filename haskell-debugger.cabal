@@ -98,6 +98,8 @@ library
                       GHC.Debugger,
                       GHC.Debugger.Interface.Messages,
 
+                      GHC.Debugger.Backend,
+
                       -- Top-level debugger commands
                       GHC.Debugger.Run,
                       GHC.Debugger.Run.Eval,
