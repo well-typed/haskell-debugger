@@ -10,9 +10,14 @@
 -- @tick e@  becomes  @IO (\\s -> let act = tick e in unIO act s)@
 --
 -- The breakpoint is then under a lambda, and each run evaluates it again.
--- The cost is lost sharing of IO thunks, the same as with GHC's state hack.
+-- The cost is lost sharing: each run evaluates @e@ again, as with GHC's state
+-- hack. Also, @seq@ on such an action no longer evaluates @e@.
+--
+-- The breakpoint must stay on @e@: the bytecode generator takes the location
+-- and the variables of a step-out stop from the breakpoint around it. So we
+-- cannot keep @e@ shared outside the lambda.
 module GHC.Debugger.Session.IOBreakpoints
-  ( ioBreakpointsPlugin
+  ( addIOBreakpointsPlugin
   ) where
 
 #if MIN_VERSION_ghc(10,1,0)
@@ -24,54 +29,74 @@ import GHC.Builtin.Types.Prim (realWorldStatePrimTy)
 #endif
 import GHC.Fingerprint (fingerprintString)
 import GHC.Plugins
-import GHC.Types.Tickish (GenTickish (..))
+import GHC.Types.Tickish (CoreTickish, GenTickish (..))
 import GHC.Types.Unique (hasKey)
+
+-- | Add the plugin to the static plugins of the session. It goes last, so its
+-- pass runs after the passes of all other plugins.
+addIOBreakpointsPlugin :: HscEnv -> HscEnv
+addIOBreakpointsPlugin env =
+  env { hsc_plugins = plugins { staticPlugins = staticPlugins plugins ++ [ours] } }
+  where
+    plugins = hsc_plugins env
+    ours = StaticPlugin (PluginWithArgs ioBreakpointsPlugin []) False
 
 ioBreakpointsPlugin :: Plugin
 ioBreakpointsPlugin = defaultPlugin
   { installCoreToDos = \_ todos ->
       -- Run last, so that no other pass undoes the eta-expansion.
-      pure (todos ++ [CoreDoPluginPass "hdb: eta-expand IO breakpoints" etaIOBreakpoints])
+      pure (todos ++ [CoreDoPluginPass "hdb: eta-expand IO breakpoints" ioBreakpointsPass])
   , pluginRecompile = \_ ->
-      -- Recompile modules that were compiled without this plugin (or with an
-      -- older version of it), for example bytecode from the hdb cache.
-      pure (MaybeRecompile (fingerprintString "hdb-io-breakpoints-2"))
+      -- The default would recompile every module on each load. With a fixed
+      -- fingerprint, GHC recompiles only modules that were compiled without
+      -- this plugin, for example bytecode in the hdb cache from an older hdb.
+      -- Change the string when the pass changes.
+      pure (MaybeRecompile (fingerprintString "hdb-io-breakpoints-3"))
   }
 
-etaIOBreakpoints :: ModGuts -> CoreM ModGuts
-etaIOBreakpoints guts = do
-  binds <- mapM goBind (mg_binds guts)
+ioBreakpointsPass :: ModGuts -> CoreM ModGuts
+ioBreakpointsPass guts = do
+  binds <- mapM (goBind True) (mg_binds guts)
   pure guts { mg_binds = binds }
 
-goBind :: CoreBind -> CoreM CoreBind
-goBind (NonRec b e) = NonRec b <$> goExpr e
-goBind (Rec pairs) = Rec <$> mapM (\(b, e) -> (b,) <$> goExpr e) pairs
+-- | The flag @top@ is True on the value of a top-level binding: no lambda and
+-- no breakpoint is above the expression. There we keep a breakpoint as it is.
+-- Such a binding is evaluated once, and a program may build its IO action
+-- only once on purpose, for example with @unsafePerformIO@.
+goBind :: Bool -> CoreBind -> CoreM CoreBind
+goBind top (NonRec b e) = NonRec b <$> goExpr top e
+goBind top (Rec pairs) = Rec <$> mapM (\(b, e) -> (b,) <$> goExpr top e) pairs
 
-goExpr :: CoreExpr -> CoreM CoreExpr
-goExpr expr = case expr of
-  Tick t@Breakpoint{} e -> goExpr e >>= etaIO . Tick t
-  Tick t e -> Tick t <$> goExpr e
-  App f a -> App <$> goExpr f <*> goExpr a
-  Lam b e -> Lam b <$> goExpr e
-  Let b e -> Let <$> goBind b <*> goExpr e
-  Case scrut b ty alts -> Case <$> goExpr scrut <*> pure b <*> pure ty <*> mapM goAlt alts
-  Cast e co -> (`Cast` co) <$> goExpr e
+goExpr :: Bool -> CoreExpr -> CoreM CoreExpr
+goExpr top expr = case expr of
+  Tick t@Breakpoint{} e
+    | top -> Tick t <$> goExpr False e
+    | otherwise -> goExpr False e >>= etaIO t
+  Tick t e -> Tick t <$> goExpr top e
+  App f a -> App <$> goExpr top f <*> goExpr top a
+  Lam b e -> Lam b <$> goExpr False e
+  Let b e -> Let <$> goBind top b <*> goExpr top e
+  Case scrut b ty alts -> Case <$> goExpr top scrut <*> pure b <*> pure ty <*> mapM goAlt alts
+  Cast e co -> (`Cast` co) <$> goExpr top e
   Var{} -> pure expr
   Lit{} -> pure expr
   Type{} -> pure expr
   Coercion{} -> pure expr
   where
-    goAlt (Alt con bs rhs) = Alt con bs <$> goExpr rhs
+    goAlt (Alt con bs rhs) = Alt con bs <$> goExpr top rhs
 
--- | If the expression has type @IO t@, wrap it in a lambda over the state
--- token. Other expressions stay as they are.
+-- | Put the breakpoint @t@ back on @e@. If @e@ has type @IO t@, wrap it in a
+-- lambda over the state token.
 --
--- We bind @e@ with a let, and do not apply it directly. A thunk is entered
--- with an update frame. A direct application makes CorePrep evaluate @e@
--- with a case, and its continuation gets an extra BRK_FUN for step-out, which
--- adds a stop when single-stepping.
-etaIO :: CoreExpr -> CoreM CoreExpr
-etaIO e
+-- We bind @tick e@ with a let, and do not apply it to @s@ directly. With a
+-- direct application, CorePrep evaluates @tick e@ with a case, and the
+-- bytecode generator puts a step-out BRK_FUN on the case continuation.
+-- Single-stepping would then stop one extra time.
+--
+-- A breakpoint tick never has a free join point under it (Core Lint rejects a
+-- jump under a non-soft-scoped tick), so the lambda cannot break a join point.
+etaIO :: CoreTickish -> CoreExpr -> CoreM CoreExpr
+etaIO t e
   | Just (tc, [res_ty]) <- splitTyConApp_maybe ty
   , tc `hasKey` ioTyConKey
   , Just (_, co) <- instNewTyCon_maybe tc [res_ty]
@@ -79,9 +104,9 @@ etaIO e
   = do
     s <- mkSysLocalM (fsLit "s") ManyTy realWorldStatePrimTy
     act <- mkSysLocalM (fsLit "act") ManyTy ty
-    pure $ Cast (Lam s (Let (NonRec act e) (App (Cast (Var act) co) (Var s))))
-                (mkSymCo co)
+    let run = App (Cast (Var act) co) (Var s) -- unIO act s
+    pure $ Cast (Lam s (Let (NonRec act (Tick t e)) run)) (mkSymCo co)
   | otherwise
-  = pure e
+  = pure (Tick t e)
   where
     ty = exprType e

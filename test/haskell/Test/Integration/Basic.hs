@@ -10,6 +10,7 @@ import Control.Monad.Reader
 import qualified Data.List as List
 import Data.Aeson (Value)
 import Data.Either (isLeft)
+import qualified Data.Text as T
 import System.FilePath
 import System.Timeout
 import Test.DAP
@@ -38,7 +39,11 @@ basicTests =
         [ testCase "breakpoints in two modules (#297)" multiModuleStandaloneBreakpoints
         , testCase "breakpoints in two modules (flipped) (#297)" multiModuleStandaloneBreakpoints2
         ]
-    , testCase "breakpoint in a loop stops on each iteration (#363)" loopBreakpoint
+    , testGroup "IO actions in loops (#363)"
+        [ testCase "breakpoint in a loop stops on each iteration" loopBreakpoint
+        , testCase "a top-level IO action is evaluated only once" ioActionSharing
+        , testCase "a Safe module can import an inferred safe module" safeImport
+        ]
     , testGroup "Ending session"
         [ expectFailBecause "DAP thread stuck waiting for EvalResult" $
            testGroup "debuggee idle"
@@ -148,25 +153,50 @@ multiModuleStandaloneBreakpoints2 =
       disconnect
 
 -- | A breakpoint on an IO action in a loop stops each time the loop runs the
--- action, and not only the first time (#363). The breakpoint on line 9, after
--- the loop, makes the test fail fast if the loop stops only once.
+-- action, and not only the first time (#363). The breakpoint on line 11, after
+-- the loop, makes the test fail fast if the loop stops only once. Lint checks
+-- the Core and STG that hdb changes for this.
 loopBreakpoint :: Assertion
 loopBreakpoint =
+  withTestDAPServer "test/integration/T363" [] $ \test_dir server ->
+    withTestDAPServerClient server $ do
+      let cfg = (mkLaunchConfig test_dir "Main.hs")
+            { lcExtraGhcArgs = ["-dcore-lint", "-dstg-lint"] }
+      _ <- sync $ launchWith cfg
+      waitFiltering_ EventTy "initialized"
+      _ <- sync $ setLineBreakpoints test_dir "Main.hs" [10, 11]
+      _ <- sync configurationDone
+      assertStoppedLocation DAP.StoppedEventReasonBreakpoint 10
+      continueThread =<< getCurrentActiveThread
+      assertStoppedLocation DAP.StoppedEventReasonBreakpoint 10
+      continueThread =<< getCurrentActiveThread
+      assertStoppedLocation DAP.StoppedEventReasonBreakpoint 10
+      continueThread =<< getCurrentActiveThread
+      assertStoppedLocation DAP.StoppedEventReasonBreakpoint 11
+      disconnect
+
+-- | The change for #363 must keep the sharing of a top-level IO action:
+-- @nextId@ is built once with @unsafePerformIO@ and counts 0, 1, 2 when it
+-- runs 3 times.
+ioActionSharing :: Assertion
+ioActionSharing =
   withTestDAPServer "test/integration/T363" [] $ \test_dir server ->
     withTestDAPServerClient server $ do
       let cfg = mkLaunchConfig test_dir "Main.hs"
       _ <- sync $ launchWith cfg
       waitFiltering_ EventTy "initialized"
-      _ <- sync $ setLineBreakpoints test_dir "Main.hs" [8, 9]
       _ <- sync configurationDone
-      assertStoppedLocation DAP.StoppedEventReasonBreakpoint 8
-      continueThread =<< getCurrentActiveThread
-      assertStoppedLocation DAP.StoppedEventReasonBreakpoint 8
-      continueThread =<< getCurrentActiveThread
-      assertStoppedLocation DAP.StoppedEventReasonBreakpoint 8
-      continueThread =<< getCurrentActiveThread
-      assertStoppedLocation DAP.StoppedEventReasonBreakpoint 9
+      out <- waitForOutput "[0,"
+      liftIO $ assertBool ("expected [0,1,2] in the output, but got " ++ show out)
+        ("[0,1,2]" `T.isInfixOf` out)
       disconnect
+
+-- | The plugin for #363 must not stop Safe Haskell inference.
+safeImport :: Assertion
+safeImport =
+  withTestDAPServer "test/integration/T363b" [] $ \test_dir server ->
+    withTestDAPServerClient server $
+      runToEnd (mkLaunchConfig test_dir "Main.hs")
 
 debuggeeIdleDisconnectTest :: IO ()
 debuggeeIdleDisconnectTest = debuggeeIdleTestSetup $ do

@@ -63,7 +63,6 @@ import qualified GHC.LanguageExtensions as LangExt
 import GHC.Debugger.Session
 import GHC.Debugger.Session.Builtin
 import GHC.Debugger.Session.IOBreakpoints
-import GHC.Driver.Plugins (Plugins (..), StaticPlugin (..), PluginWithArgs (..))
 
 import Colog.Core as Logger
 
@@ -165,6 +164,9 @@ runDebuggerAction l rootDir extraGhcArgs conf loadHomeUnit (Debugger action)
         `GHC.gopt_set` GHC.Opt_IgnoreHpcChanges
         `GHC.gopt_set` GHC.Opt_UseBytecodeRatherThanObjects
         `GHC.gopt_set` GHC.Opt_InsertBreakpoints
+        -- Any plugin, also our IO breakpoints plugin (#363), makes Safe Haskell
+        -- inference fail for every module, unless plugins are trusted.
+        `GHC.gopt_set` GHC.Opt_PluginTrustworthy
 
         & interpreterFlags conf.interpreterSettings
         -- Really important to force -dynamic if host is dynamic
@@ -199,10 +201,7 @@ runDebuggerAction l rootDir extraGhcArgs conf loadHomeUnit (Debugger action)
       _ <- GHC.setSessionDynFlags dflags2
 
       -- Make breakpoints on IO actions stop on every run (#363)
-      modifySession $ \env -> env
-        { hsc_plugins = (hsc_plugins env)
-            { staticPlugins = StaticPlugin (PluginWithArgs ioBreakpointsPlugin []) False
-                            : staticPlugins (hsc_plugins env) } }
+      modifySession addIOBreakpointsPlugin
 
       -- Initialise plugins here because the plugin author might already expect this
       -- subsequent call to `getLogger` to be affected by a plugin.
