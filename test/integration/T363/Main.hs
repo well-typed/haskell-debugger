@@ -11,6 +11,15 @@ main = do
   putStrLn "done"
   ns <- sequence [nextId, nextId, nextId]
   print ns
+  loopWhere
+  putStrLn "end"
+
+-- A loop that runs a where-bound action of a top-level binding.
+loopWhere :: IO ()
+loopWhere = replicateM_ 3 act
+  where
+    act =
+      putStrLn "where"
 
 -- An IO action that hides a counter, so each run returns the next number.
 {-# NOINLINE nextId #-}

@@ -41,6 +41,7 @@ basicTests =
         ]
     , testGroup "IO actions in loops (#363)"
         [ testCase "breakpoint in a loop stops on each iteration" loopBreakpoint
+        , testCase "breakpoint on a where-bound action stops on each iteration" whereBreakpoint
         , testCase "a top-level IO action is evaluated only once" ioActionSharing
         , testCase "a Safe module can import an inferred safe module" safeImport
         ]
@@ -173,6 +174,26 @@ loopBreakpoint =
       assertStoppedLocation DAP.StoppedEventReasonBreakpoint 10
       continueThread =<< getCurrentActiveThread
       assertStoppedLocation DAP.StoppedEventReasonBreakpoint 11
+      disconnect
+
+-- | The same for an action that is a where binding of a top-level binding
+-- (#363). The breakpoint on line 15, after the loop, makes the test fail fast.
+whereBreakpoint :: Assertion
+whereBreakpoint =
+  withTestDAPServer "test/integration/T363" [] $ \test_dir server ->
+    withTestDAPServerClient server $ do
+      let cfg = mkLaunchConfig test_dir "Main.hs"
+      _ <- sync $ launchWith cfg
+      waitFiltering_ EventTy "initialized"
+      _ <- sync $ setLineBreakpoints test_dir "Main.hs" [22, 15]
+      _ <- sync configurationDone
+      assertStoppedLocation DAP.StoppedEventReasonBreakpoint 22
+      continueThread =<< getCurrentActiveThread
+      assertStoppedLocation DAP.StoppedEventReasonBreakpoint 22
+      continueThread =<< getCurrentActiveThread
+      assertStoppedLocation DAP.StoppedEventReasonBreakpoint 22
+      continueThread =<< getCurrentActiveThread
+      assertStoppedLocation DAP.StoppedEventReasonBreakpoint 15
       disconnect
 
 -- | The change for #363 must keep the sharing of a top-level IO action:

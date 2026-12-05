@@ -51,21 +51,30 @@ ioBreakpointsPlugin = defaultPlugin
       -- fingerprint, GHC recompiles only modules that were compiled without
       -- this plugin, for example bytecode in the hdb cache from an older hdb.
       -- Change the string when the pass changes.
-      pure (MaybeRecompile (fingerprintString "hdb-io-breakpoints-3"))
+      pure (MaybeRecompile (fingerprintString "hdb-io-breakpoints-4"))
   }
 
 ioBreakpointsPass :: ModGuts -> CoreM ModGuts
 ioBreakpointsPass guts = do
-  binds <- mapM (goBind True) (mg_binds guts)
+  binds <- mapM (goBind isSourceTopLevel) (mg_binds guts)
   pure guts { mg_binds = binds }
+  where
+    -- A top-level binding from the source has an external name. The
+    -- simplifier floats a where binding of a top-level binding to the top
+    -- level, but its name stays internal.
+    isSourceTopLevel b = isExternalName (idName b)
 
--- | The flag @top@ is True on the value of a top-level binding: no lambda and
--- no breakpoint is above the expression. There we keep a breakpoint as it is.
--- Such a binding is evaluated once, and a program may build its IO action
--- only once on purpose, for example with @unsafePerformIO@.
-goBind :: Bool -> CoreBind -> CoreM CoreBind
-goBind top (NonRec b e) = NonRec b <$> goExpr top e
-goBind top (Rec pairs) = Rec <$> mapM (\(b, e) -> (b,) <$> goExpr top e) pairs
+-- | The flag @top@ is True on the value of a top-level binding from the
+-- source: no lambda, no breakpoint and no let binding is above the
+-- expression. There we keep a breakpoint as it is. Such a value is evaluated
+-- once, and a program may build its IO action only once on purpose, for
+-- example with @unsafePerformIO@. A @where@ binding is not that value: a loop
+-- in the value can run it many times.
+--
+-- The first argument tells, for each binder, if its value is top.
+goBind :: (Id -> Bool) -> CoreBind -> CoreM CoreBind
+goBind top (NonRec b e) = NonRec b <$> goExpr (top b) e
+goBind top (Rec pairs) = Rec <$> mapM (\(b, e) -> (b,) <$> goExpr (top b) e) pairs
 
 goExpr :: Bool -> CoreExpr -> CoreM CoreExpr
 goExpr top expr = case expr of
@@ -75,7 +84,7 @@ goExpr top expr = case expr of
   Tick t e -> Tick t <$> goExpr top e
   App f a -> App <$> goExpr top f <*> goExpr top a
   Lam b e -> Lam b <$> goExpr False e
-  Let b e -> Let <$> goBind top b <*> goExpr top e
+  Let b e -> Let <$> goBind (const False) b <*> goExpr top e
   Case scrut b ty alts -> Case <$> goExpr top scrut <*> pure b <*> pure ty <*> mapM goAlt alts
   Cast e co -> (`Cast` co) <$> goExpr top e
   Var{} -> pure expr
