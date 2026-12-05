@@ -27,6 +27,7 @@ concurrency:
 
 env:
   haskellDebuggerViewVersion: 0.2.1.0
+  haskellDebuggerScriptVersion: 0.1.0.0
   haskellDebuggerVersion: 0.15.0.0
 
 name: Debugger CI
@@ -69,39 +70,44 @@ jobs:
       - name: Package haskell-debugger-view
         run: cabal sdist haskell-debugger-view
 
-      ## At release time, we want to enforce one of these are true:
-      ## - haskell-debugger-view-$ver does not exist on Hackage.
+      - name: Package haskell-debugger-script
+        run: cabal sdist haskell-debugger-script
+
+      ## At release time, we want to enforce, for each of haskell-debugger-view
+      ## and haskell-debugger-script, one of these are true:
+      ## - $pkg-$ver does not exist on Hackage.
       ## - it does exist, and the tarball from Hackage matches ours.
-      - name: Compare haskell-debugger-view against Hackage
+      - name: Compare haskell-debugger-view and haskell-debugger-script against Hackage
         id: view
         if: inputs.is-release
         run: |
           set -u
 
-          NAME=haskell-debugger-view
-          LOCAL=$(ls dist-newstyle/sdist/$NAME-*.tar.gz)
-          PKG=$(basename "$LOCAL" .tar.gz)
-          VER=${PKG#"$NAME-"}
-          echo "local sdist: $PKG"
+          for NAME in haskell-debugger-view haskell-debugger-script; do
+            LOCAL=$(ls dist-newstyle/sdist/$NAME-*.tar.gz)
+            PKG=$(basename "$LOCAL" .tar.gz)
+            VER=${PKG#"$NAME-"}
+            echo "local sdist: $PKG"
 
-          cabal list --simple-output "$NAME" > index-versions.txt
-          if ! grep -qx "$NAME $VER" index-versions.txt; then
-            echo "::notice::$PKG is not on Hackage, nothing to check."
-            exit 0
-          fi
+            cabal list --simple-output "$NAME" > index-versions.txt
+            if ! grep -qx "$NAME $VER" index-versions.txt; then
+              echo "::notice::$PKG is not on Hackage, nothing to check."
+              continue
+            fi
 
-          cabal get -d hackage "$PKG"
-          mkdir ours && tar xzf "$LOCAL" -C ours
+            cabal get -d hackage "$PKG"
+            mkdir -p ours && tar xzf "$LOCAL" -C ours
 
-          set -e
-          echo "$PKG — Hackage (-) vs this repo (+)"
-          diff -ru "hackage/$PKG" "ours/$PKG"
+            set -e
+            echo "$PKG — Hackage (-) vs this repo (+)"
+            diff -ru "hackage/$PKG" "ours/$PKG"
+          done
 
       - name: Upload haskell-debugger source distribution
         uses: actions/upload-artifact@v4
         with:
           name: Haskell Debugger Source Distribution
-          # This will catch both haskell-debugger and haskell-debugger-view
+          # This will catch haskell-debugger, haskell-debugger-view and haskell-debugger-script
           path: dist-newstyle/sdist/haskell-debugger*.tar.gz
 
   # Tests run on the distributed sdist to catch packaging issues.
@@ -149,7 +155,17 @@ jobs:
       - name: Setup local version of haskell-debugger-view from sdist.
         run: |
           (cd ${{ runner.temp }}/dist && tar xzf "haskell-debugger-view-${{env.haskellDebuggerViewVersion}}.tar.gz" && mv "haskell-debugger-view-${{env.haskellDebuggerViewVersion}}" "haskell-debugger-${{env.haskellDebuggerVersion}}/haskell-debugger-view")
-          (cd ${{ runner.temp }}/dist/haskell-debugger-${{env.haskellDebuggerVersion}} && echo 'packages: . ./haskell-debugger-view' > cabal.project)
+
+      # Unpacked under its versioned name so that it doesn't replace the
+      # haskell-debugger-script directory embedded with TH, and both sdists are
+      # checked. Inside the project root since the self-debug tests copy it.
+      - name: Setup local version of haskell-debugger-script from sdist.
+        run: |
+          (cd ${{ runner.temp }}/dist && tar xzf "haskell-debugger-script-${{env.haskellDebuggerScriptVersion}}.tar.gz" -C "haskell-debugger-${{env.haskellDebuggerVersion}}")
+
+      - name: Write cabal.project
+        run: |
+          (cd ${{ runner.temp }}/dist/haskell-debugger-${{env.haskellDebuggerVersion}} && echo 'packages: . ./haskell-debugger-view ./haskell-debugger-script-${{env.haskellDebuggerScriptVersion}}' > cabal.project)
 
       - name: Build and Run tests
         run: |

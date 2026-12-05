@@ -1,0 +1,5 @@
+#!/bin/sh
+
+# `print` gets a `NonFatalError`: it evaluates in the resumed thread, which has
+# finished, since the state is only updated at `waitAny`.
+$HDB -v0 Main.hs < repl-errors.hdb-stdin 2>&1 | grep -v '] Compiling'

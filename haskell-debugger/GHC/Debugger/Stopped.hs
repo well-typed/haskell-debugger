@@ -298,8 +298,9 @@ getVariables threadId frameIx vk = do
   case vk of
     -- Only `seq` the variable when inspecting a specific one (`SpecificVariable`)
     -- (VARR)(b,c)
-    SpecificVariable key -> do
+    SpecificVariable var_key -> do
 
+      key  <- lookupTermKey var_key
       term <- obtainTerm key
 
       case term of

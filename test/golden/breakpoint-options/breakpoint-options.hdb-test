@@ -1,0 +1,4 @@
+#!/bin/sh
+
+# `break` splits its input on spaces, so the condition has none.
+$HDB -v0 Main.hs < breakpoint-options.hdb-stdin 2>&1 | grep -v '] Compiling'

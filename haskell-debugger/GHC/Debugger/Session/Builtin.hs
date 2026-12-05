@@ -4,7 +4,7 @@
 
 -- | Built-in units and modules
 module GHC.Debugger.Session.Builtin
-  ( -- * HsDebuggerView unit
+  ( debuggerScriptUnit, debuggerScriptModules, debuggerScriptUnitDeps, addInMemoryDebuggerScriptUnit, debuggerScriptUnitId, -- * HsDebuggerView unit
     -- ** Modules
     debuggerViewBuiltinMods
   , debuggerViewInstancesMods
@@ -58,7 +58,7 @@ import GHC.Data.StringBuffer
 import qualified GHC.Unit.Home.Graph as HUG
 import qualified GHC.Unit.Home.PackageTable as HPT
 import qualified GHC.Unit.State as State
-import GHC.Data.FastString (unpackFS)
+import GHC.Data.FastString (unpackFS, mkFastString)
 import Data.Coerce
 import qualified GHC.Data.EnumSet as EnumSet
 import qualified GHC.LanguageExtensions as LangExt
@@ -216,13 +216,56 @@ lookupNoPrintConstant = do
     liftIO $ lookupNameCache (hsc_NC hsc_env) (mkModule debuggerInternalUnit debuggerRuntimeInternalModName)
        (mkVarOcc "noPrintConstant")
 
+debuggerScriptUnitId :: UnitId
+debuggerScriptUnitId = stringToUnitId "haskell-debugger-script"
+
+addInMemoryDebuggerScriptUnit :: (MonadFail m, GhcMonad m) => DynFlags -> m ()
+addInMemoryDebuggerScriptUnit dflags = do
+  us <- hsc_units <$> getSession
+  Just deps' <- pure $ mapM (lookupPackageName us . PackageName . mkFastString)
+                              debuggerScriptUnitDeps
+
+  let deps = baseUnitId dflags : deps'
+  dflags1 <- mkInMemoryUnitDynFlags
+    debuggerScriptUnitId
+    (coerce debuggerScriptUnitId)
+    deps $
+    -- TODO: do we need these flags?
+    dflags
+         { -- Running GHCi's internal expression is incompatible with -XSafe.
+            -- We temporarily disable any Safe Haskell settings while running
+            -- GHCi internal expressions. (see #12509)
+          safeHaskell = GHC.Sf_None,
+            -- Disable dumping of any data during evaluation of GHCi's internal
+            -- expressions. (#17500)
+          dumpFlags = EnumSet.empty
+        }
+          -- RebindableSyntax can wreak havoc with GHCi in several ways
+            -- (see #13385 and #14342 for examples), so we temporarily
+            -- disable it too.
+            `xopt_unset` LangExt.RebindableSyntax
+            -- We heavily depend on -fimplicit-import-qualified to compile expr
+            -- with fully qualified names without imports.
+            `gopt_set` Opt_ImplicitImportQualified
+
+  addInMemoryUnit' debuggerScriptUnitId (dflags1 `gopt_set` Opt_HideAllPackages)
+
 addInMemoryUnit :: GhcMonad m
   => UnitId      -- ^ The unit-id for the unit to add
   -> PackageName -- ^ The package name for the unit to add
   -> [UnitId]    -- ^ The unit-ids for dependencies
   -> DynFlags    -- ^ Dynflags to base the unit on.
   -> m ()
-addInMemoryUnit uid (PackageName pkgName) base_uids initialDynFlags = do
+addInMemoryUnit uid pkgName base_uids initialDynFlags = do
+  mkInMemoryUnitDynFlags uid pkgName base_uids initialDynFlags >>= addInMemoryUnit' uid
+
+mkInMemoryUnitDynFlags :: GhcMonad m
+  => UnitId      -- ^ The unit-id for the unit to add
+  -> PackageName -- ^ The package name for the unit to add
+  -> [UnitId]    -- ^ The unit-ids for dependencies
+  -> DynFlags    -- ^ Dynflags to base the unit on.
+  -> m DynFlags
+mkInMemoryUnitDynFlags uid (PackageName pkgName) base_uids initialDynFlags = do
   let imhdv_dflags = initialDynFlags
         { homeUnitId_ = uid
         , importPaths = []
@@ -244,6 +287,14 @@ addInMemoryUnit uid (PackageName pkgName) base_uids initialDynFlags = do
         & flip gopt_unset Opt_WriteByteCode
         & flip gopt_unset Opt_WriteInterface
 #endif
+  pure imhdv_dflags
+
+addInMemoryUnit' :: GhcMonad m
+  => UnitId      -- ^ The unit-id for the unit to add
+  -> DynFlags    -- ^ Dynflags to base the unit on.
+  -> m ()
+addInMemoryUnit' uid imhdv_dflags = do
+  -- imhdv_dflags <- mkInMemoryUnitDynFlags uid (PackageName pkgName) base_uids initialDynFlags
   hsc_env <- getSession
 #if MIN_VERSION_ghc(9,14,2)
   (unit_state,home_unit,mconstants) <- liftIO $ State.initUnits (hsc_logger hsc_env) imhdv_dflags (hscUIC hsc_env) $ HUG.allUnits $ hsc_HUG $ hsc_env
@@ -371,3 +422,30 @@ debuggerRuntimeInternalModule = mkModule debuggerRuntimeInternalUnit debuggerRun
 debuggerRuntimeInternalUnit :: Unit
 debuggerRuntimeInternalUnit = RealUnit (Definite debuggerInternalUnitId)
 
+debuggerScriptUnit :: Unit
+debuggerScriptUnit = RealUnit (Definite debuggerScriptUnitId)
+
+-- | The packages the in-memory script unit depends on, besides @base@.
+--
+-- The unit is compiled in the user's session, so these must all come from the
+-- global package db. The test suite checks the 'debuggerScriptModules' compile
+-- with just these.
+debuggerScriptUnitDeps :: [String]
+debuggerScriptUnitDeps =
+  [ "ghc"
+  , "ghc-heap"
+  , "filepath"
+  , "template-haskell"
+  , "binary"
+  , "os-string"
+  , "ghci"
+  , "exceptions"
+  , "text"
+  , "bytestring"
+  ]
+
+debuggerScriptModules :: [(ModuleName,StringBuffer)]
+debuggerScriptModules =
+ [ (,) (mkModuleName "GHC.Debugger.Interface.Messages") (stringToStringBuffer $(embedStringFile =<< makeRelativeToProject "haskell-debugger-script/src/GHC/Debugger/Interface/Messages.hs"))
+ , (,) (mkModuleName "GHC.Debugger.Script") (stringToStringBuffer $(embedStringFile =<< makeRelativeToProject "haskell-debugger-script/src/GHC/Debugger/Script.hs"))
+ ]

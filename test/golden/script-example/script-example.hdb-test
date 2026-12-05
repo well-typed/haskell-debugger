@@ -1,0 +1,6 @@
+#!/bin/sh
+
+# `apply` charges 10*N percent for a "%N" fee, which makes the balance go
+# negative a few transactions later. `bisect` finds the shortest crashing input,
+# then `hunt` checks each step against `spec` and stops at the first divergence.
+$HDB -v0 Main.hs < script-example.hdb-stdin 2>&1 | grep -v '] Compiling'

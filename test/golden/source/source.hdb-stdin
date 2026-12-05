@@ -1,0 +1,5 @@
+source run.hdb
+print x
+greet "stdin"
+source missing.hdb
+exit

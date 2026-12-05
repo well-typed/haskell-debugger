@@ -57,9 +57,15 @@ import GHC.Debugger.Utils.Orphans () -- bring orphan instances to everything whi
 import GHC.Debugger.Debuggee
 import GHC.Debugger.Monad.Type
 import qualified GHC.Unit.Module.Graph as GHC
-import GHC.Debugger.Interface.Messages (AbsFilePath, mkAbsolute, (/>))
+import GHC.Debugger.Interface.Messages (AbsFilePath, mkAbsolute, (/>), GhcSessionInfo (..))
 import System.Directory (getCurrentDirectory)
 
+
+
+getGhcSessionInfo :: Debugger GhcSessionInfo
+getGhcSessionInfo = do
+  dflags <- liftGhc getInteractiveDebuggerDynFlags
+  pure GhcSessionInfo{ghcSessionPackageDBs = packageDBFlags dflags}
 
 -- | Throws exception when module fails to load.
 loadInternal
@@ -83,6 +89,28 @@ loadInternal l buildWays = do
   where
     modsToLoad =
       [(debuggerRuntimeInternalModName,debuggerRuntimeInternalContents)]
+
+-- | Throws exception when module fails to load.
+loadScript
+  :: LogAction IO DebuggerLog
+  -> Ways
+  -> Ghc ()
+loadScript l buildWays = do
+  let ghcLog = liftLogIO l
+
+  dflags <- getDynFlags
+  addInMemoryDebuggerScriptUnit (setDynFlagWays buildWays dflags)
+  let uid = debuggerScriptUnitId
+  successes <- loadInMemoryModules l uid modsToLoad
+  forM_ (zip successes modsToLoad) $ \case
+    (Failed,(modName,_)) -> do
+      ghcLog <& DebuggerLog Logger.Debug
+        (LogFailedToCompileBuiltinModule modName)
+      liftIO $ fail "Failed to load Script Module"
+    (Succeeded,_) ->
+      return ()
+  where
+    modsToLoad = debuggerScriptModules
 
 #if !MIN_VERSION_ghc(9,14,2)
 data FailedToLoadFFIInspectModule = FailedToLoadFFIInspectModule
@@ -190,14 +218,19 @@ doDownsweep reuse_mg = do
     -- Console" rather than "Output" DAP log.
     logger <- getLogger
     dflags <- hsc_dflags <$> getSession
-    let ghc_errs = fmap GhcDriverMessage (unionManyMessages errs_base)
-    liftIO $ printMessages logger (initPrintConfig dflags) (initDiagOpts dflags) ghc_errs
-#if MIN_VERSION_ghc(10,0,0)
-    throwErrors (initSourceErrorContext dflags) ghc_errs
-#else
-    throwErrors ghc_errs
-#endif
+    let errs = unionManyMessages errs_base
+    liftIO $ printMessages logger (initPrintConfig dflags) (initDiagOpts dflags) (GhcDriverMessage <$> errs)
+    throwDriverErrors errs
   return mod_graph
+
+throwDriverErrors :: GhcMonad m => DriverMessages -> m a
+#if MIN_VERSION_ghc(10,0,0)
+throwDriverErrors errs = do
+  dflags <- hsc_dflags <$> getSession
+  throwErrors (initSourceErrorContext dflags) (GhcDriverMessage <$> errs)
+#else
+throwDriverErrors errs = throwErrors (GhcDriverMessage <$> errs)
+#endif
 
 doLoad :: GhcMonad m => Maybe ModIfaceCache -> LoadHowMuch -> ModuleGraph -> m SuccessFlag
 doLoad if_cache how_much mg = do
@@ -244,6 +277,29 @@ loadInMemoryModules l uid ts = do
     GHC.pushLogHook (const $ GHC.putLogMsg restore_logger)
 
   return s
+
+-- | Compile a module into the interactive unit and import it in the
+-- interactive context. A module can only be loaded once.
+loadScriptModule :: FilePath -> Ghc ()
+loadScriptModule fp = do
+  let tgt = GHC.Target (GHC.TargetFile fp Nothing) False interactiveGhcDebuggerUnitId Nothing
+  hsc_env <- getSession
+  ms <- either throwDriverErrors pure =<< liftIO (getTargetFileSummary hsc_env tgt)
+  let modName = ms_mod_name ms
+  loaded <- isLoadedModule interactiveGhcDebuggerUnitId modName
+  when loaded $
+    throwM $ ProgramError $ "Module " ++ moduleNameString modName ++ " is already loaded"
+  mod_graph <- getModuleGraph
+  -- Depending on all the modules makes their instances visible, as at the
+  -- REPL. Resolving the imports would need the script unit's sources on disk.
+  let node = ModuleNode [ mkNormalEdge (mkNodeKey n) | n@ModuleNode{} <- mg_mss mod_graph ]
+                        (ModuleNodeCompile ms)
+  modifySession $ GHC.setModuleGraph $ mkModuleGraph (node : mg_mss mod_graph)
+  compileModuleWithDepsInHpt tgt >>= mapM_ (\e -> do
+    modifySession $ GHC.setModuleGraph mod_graph
+    throwM e)
+  ctx <- getContext
+  setContext (IIDecl (simpleImportDecl modName) : ctx)
 
 --------------------------------------------------------------------------------
 -- * Finding Debugger View

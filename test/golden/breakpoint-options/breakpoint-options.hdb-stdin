@@ -1,0 +1,11 @@
+break Main.hs 8 --condition i==3
+break Main.hs 9 --hit 3
+b <- moduleBreak "Main.hs" 10 Nothing
+breakWithOpts b defaultBreakOpts{breakCondition = Just "even i", breakLogMessage = Just "logged i = {show i}"}
+run
+print i
+continue
+print i
+continue
+print i
+continue

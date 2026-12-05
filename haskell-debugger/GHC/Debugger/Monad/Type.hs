@@ -41,6 +41,7 @@ import qualified GHC.Utils.Logger as GHC
 import GHC.Utils.Outputable as GHC
 
 import GHC.Debugger.Interface.Messages
+import GHC.Debugger.Runtime.Term.Key (TermKey)
 import GHC.Debugger.Runtime.Compile.Cache
 import qualified GHC.Debugger.Data.BreakpointMap as BM
 import qualified GHC.Debugger.Data.ThreadMap     as TM
@@ -114,6 +115,10 @@ data DebuggerState = DebuggerState
       , compCache         :: IORef CompCache
       -- ^ Cache loaded and compiled expressions.
 
+      , varKeys           :: IORef VarKeyTable
+      -- ^ The 'TermKey's handed out to clients as 'VarKey's.
+      -- See 'registerTermKey'.
+
       , hsDbgViewUnitId   :: Maybe UnitId
       -- ^ The unit-id of the companion @haskell-debugger-view@ unit, used for
       -- user-defined and built-in custom debug visualisations of values (e.g.
@@ -136,6 +141,55 @@ data DebuggerState = DebuggerState
       , dbgLogger :: LogAction IO DebuggerLog
       -- ^ See Note [Debugger, debuggee, and DAP logs]
       }
+
+-- | The 'TermKey's handed out to clients as 'VarKey's.
+data VarKeyTable = VarKeyTable
+  { nextVarKey :: !Int
+    -- ^ Never reset, so that a 'VarKey' from before a resume can't refer to
+    -- a variable registered after it.
+  , varKeyMap  :: !(IntMap TermKey)
+  }
+
+emptyVarKeyTable :: VarKeyTable
+emptyVarKeyTable = VarKeyTable { nextVarKey = 0, varKeyMap = IM.empty }
+
+-- | Hand out a 'VarKey' for the given 'TermKey', to be sent to the client in
+-- a 'SpecificVariable'.
+registerTermKey :: TermKey -> Debugger VarKey
+registerTermKey key = do
+  ref <- asks varKeys
+  liftIO $ atomicModifyIORef' ref $ \(VarKeyTable n m) ->
+    (VarKeyTable (n + 1) (IM.insert n key m), VarKey n)
+
+-- | Find the 'TermKey' a 'VarKey' was handed out for.
+--
+-- Throws 'InvalidVarKey' if the 'VarKey' was cleared by 'clearTermKeys' (or
+-- never handed out).
+lookupTermKey :: VarKey -> Debugger TermKey
+lookupTermKey vk@(VarKey k) = do
+  ref <- asks varKeys
+  VarKeyTable{varKeyMap} <- liftIO $ readIORef ref
+  case IM.lookup k varKeyMap of
+    Just key -> pure key
+    Nothing  -> throwM (InvalidVarKey vk)
+
+-- | Forget all handed out 'VarKey's.
+--
+-- To be called whenever execution resumes: the 'TermKey's are only valid in
+-- the stopped context they were created in, and dropping them lets the
+-- debuggee values they keep alive be collected. Mirrors DAP's "Lifetime of
+-- Objects References", which invalidates variable references on resume.
+clearTermKeys :: Debugger ()
+clearTermKeys = do
+  ref <- asks varKeys
+  liftIO $ atomicModifyIORef' ref $ \t -> (t{varKeyMap = IM.empty}, ())
+
+newtype InvalidVarKey = InvalidVarKey VarKey
+instance Exception InvalidVarKey
+instance Show InvalidVarKey where
+  show (InvalidVarKey (VarKey k)) =
+    "Unknown variable reference " ++ show k
+    ++ ": variable references are invalidated when execution resumes."
 
 instance GHC.HasLogger Debugger where
   getLogger = liftGhc GHC.getLogger
@@ -213,6 +267,23 @@ data ProjectDebugSpec = ProjectDebugSpec
       , extraGhcArgs :: [String]
       }
 
+data GhcInvocation = GhcInvocation
+  { gi_libdir :: FilePath
+  , gi_units :: [String]
+  , gi_args :: [String]
+  -- ^ includes also the ghcExtraArgs that will be passed to the DebugSession by the DebugRunner.
+  }
+
+data DebugRunnerConf = DebugRunnerConf
+  { drcProjectRoot :: FilePath
+  , drcEntryFile :: FilePath
+  , drcExtraGhcArgs :: [String]
+  , drcCradleFile :: Maybe FilePath
+    -- ^ specified cradle file rather than letting be inferred from
+    -- @drcEntryFile@, relative to @drcProjectRoot@ if so. @DebugRunnerProvider@s
+    -- must WARN if this field is @Just@ but they do not use hie cradles.
+  } deriving Show
+
 --------------------------------------------------------------------------------
 -- Utilities
 --------------------------------------------------------------------------------
@@ -227,6 +298,7 @@ initialDebuggerState l hsDbgViewUid = do
                 <*> liftIO (newIORef TM.emptyThreadMap)
                 <*> liftIO (newIORef (ic,0))
                 <*> liftIO (newIORef emptyCompCache)
+                <*> liftIO (newIORef emptyVarKeyTable)
                 <*> pure hsDbgViewUid
                 <*> pure l
 

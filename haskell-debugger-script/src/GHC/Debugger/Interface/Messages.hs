@@ -7,21 +7,27 @@
              TypeApplications
              #-}
 {-# LANGUAGE DerivingStrategies #-}
+{-# LANGUAGE DeriveAnyClass #-}
 
 -- | Types for sending and receiving messages to/from haskell-debugger
 module GHC.Debugger.Interface.Messages where
 
 import qualified GHC
 import qualified GHC.Utils.Outputable as GHC
-import GHCi.RemoteTypes (ForeignRef)
+import GHCi.RemoteTypes (ForeignRef, RemoteRef)
 
-import GHC.Debugger.Runtime.Term.Key
-import Data.Binary (Binary)
+import Data.Binary (Binary(..))
 import qualified GHC.Stack as Stack
 import System.FilePath (isAbsolute, (</>), normalise)
 import Control.Exception (assert)
 import qualified GHC.Exts.Heap.Closures as Heap
 import GHC.Generics
+import GHC.Driver.DynFlags
+import GHC.Data.FastString (bytesFS, mkFastStringByteString)
+import qualified GHC.Unit as GHC
+import qualified GHC.Plugins as GHC
+import System.OsString (OsString)
+import qualified System.OsString as OsString
 
 {-
 Note [Paths should be made absolute at the source]
@@ -45,8 +51,25 @@ newtype AbsFilePath = MkAbsFilePath {unAbs :: FilePath}
 mkAbsolute :: FilePath -> AbsFilePath
 mkAbsolute fp = assert (null fp || isAbsolute fp) $ MkAbsFilePath fp
 
+-- | Decoding goes through 'mkAbsolute', to check paths are still absolute.
+instance Binary AbsFilePath where
+  put = put . unAbs
+  get = mkAbsolute <$> get
+
 (/>) :: AbsFilePath -> FilePath -> AbsFilePath
 MkAbsFilePath fp /> fp' = MkAbsFilePath $ normalise $ fp </> fp'
+
+
+--------------------------------------------------------------------------------
+-- Debugger (backend)
+--------------------------------------------------------------------------------
+
+-- | Interface to Debugger backend
+--   TODO: change to allow async req/resp.
+data DbgBackend = DbgBackend
+  { syncRequests       :: Command -> IO ()
+  , syncResponses      :: IO Response
+  }
 
 --------------------------------------------------------------------------------
 -- Commands
@@ -96,6 +119,9 @@ data Command
   -- | Get information about the current exception (if any) on a thread.
   | GetExceptionInfo RemoteThreadId
 
+  -- | Get information about ghc session used.
+  | GetGhcSessionInfo
+
   -- | Evaluate an expression at the current breakpoint.
   --
   -- When the frame id is given, the expression is run in the context of that frame.
@@ -129,6 +155,8 @@ data Command
   --
   -- Does not forcibly kill the debuggee, reports whether it actually stopped instead.
   | TerminateDebuggee
+  deriving stock (Generic)
+  deriving anyclass (Binary)
 
 -- | The type of stepping to do when resuming a thread.
 data ResumeStep
@@ -137,6 +165,8 @@ data ResumeStep
   | ResumeStepLocal  -- ^ Step to the next breakpoint on the same function at the source level
   | ResumeStepOut    -- ^ Step out to the case continuation to which the thread
                      -- returns from the current function
+  deriving stock (Generic)
+  deriving anyclass (Binary)
 
 -- | Describes whether to resume all threads besides the specified one.
 -- In the default stop-the-world mode, pause/continue should resume all threads
@@ -159,10 +189,13 @@ data ResumeTheWorld
   = ResumeJustThisThread
   -- | Resume all threads in addition to the specified one and toggle stop-the-world mode
   | ResumeTheWorld
+  deriving stock (Generic)
+  deriving anyclass (Binary)
 
 -- | An entry point for program execution.
 data EntryPoint = MainEntry { mainName :: Maybe String } | FunctionEntry { fnName :: String }
-  deriving (Show)
+  deriving stock (Show, Generic)
+  deriving anyclass (Binary)
 
 -- | A breakpoint can be set/removed on functions by name, or in modules by
 -- line number. And, globally, for all exceptions, or just uncaught exceptions.
@@ -171,7 +204,8 @@ data Breakpoint
   | FunctionBreak { function  :: String }
   | OnExceptionsBreak
   | OnUncaughtExceptionsBreak
-  deriving (Show)
+  deriving stock (Show, Generic)
+  deriving anyclass (Binary)
 
 -- | Information about a scope
 data ScopeInfo = ScopeInfo
@@ -179,9 +213,12 @@ data ScopeInfo = ScopeInfo
       , sourceSpan :: SourceSpan
       , numVars :: Maybe Int
       , expensive :: Bool }
-  deriving (Show)
+  deriving stock (Show, Generic)
+  deriving anyclass (Binary)
 
 newtype VarFields = VarFields [VarInfo]
+  deriving stock (Generic)
+  deriving anyclass (Binary)
 
 -- | Information about a variable
 data VarInfo = VarInfo
@@ -195,6 +232,8 @@ data VarInfo = VarInfo
       -- TODO:
       --  memory reference using ghc-debug.
       }
+  deriving stock (Generic, Show)
+  deriving anyclass (Binary)
 
 -- | Result of requesting variables.
 --
@@ -206,6 +245,8 @@ data VarInfo = VarInfo
 data VariableResult
   = ForcedVariable VarInfo
   | VariableFields [VarInfo]
+  deriving stock (Generic, Show)
+  deriving anyclass (Binary)
 
 variableResultToList :: VariableResult -> [VarInfo]
 variableResultToList = \case
@@ -219,7 +260,8 @@ data BreakpointKind
   = ModuleBreakpointKind
   -- | Function breakpoints
   | FunctionBreakpointKind
-  deriving (Show, Eq)
+  deriving stock (Show, Eq, Generic)
+  deriving anyclass (Binary)
 
 instance GHC.Outputable BreakpointKind where ppr = GHC.text . show
 
@@ -228,7 +270,8 @@ data ScopeVariablesReference
   = LocalVariablesScope
   | ModuleVariablesScope
   | GlobalVariablesScope
-  deriving (Show, Eq, Ord)
+  deriving stock (Show, Eq, Ord, Generic)
+  deriving anyclass (Binary)
 
 -- | The type of variables referenced, or a particular variable referenced for its fields or value (when inspecting a thunk)
 data VariableReference
@@ -246,7 +289,19 @@ data VariableReference
 
   -- | A reference to a specific variable.
   -- Used to force its result or get its structured children
-  | SpecificVariable TermKey
+  | SpecificVariable VarKey
+  deriving stock (Generic, Show)
+  deriving anyclass (Binary)
+
+-- | An opaque handle to a variable, standing for a @TermKey@ held by the debugger.
+--
+-- A @TermKey@ refers to live values in the debugger session, so it never leaves
+-- the debugger: clients get a 'VarKey' instead and send it back to inspect the
+-- variable further. Like the @TermKey@ it stands for, a 'VarKey' is only valid
+-- until execution is resumed.
+newtype VarKey = VarKey Int
+  deriving stock (Show, Eq, Ord)
+  deriving newtype (Binary)
 
 scopeToVarRef :: ScopeVariablesReference -> VariableReference
 scopeToVarRef = \case
@@ -268,7 +323,8 @@ data SourceSpan = SourceSpan
       , endCol :: {-# UNPACK #-} !Int
       -- ^ RealSrcSpan end col
       }
-      deriving (Show, Eq)
+  deriving stock (Show, Eq, Generic)
+  deriving anyclass (Binary)
 
 -- | This is a completely unhelpful source span!
 -- It doesn't point to anything and is of no help to the user
@@ -314,9 +370,12 @@ data Response
   | GotScopes [ScopeInfo]
   | GotVariables VariableResult
   | GotExceptionInfo ExceptionInfo
+  | GotGhcSessionInfo GhcSessionInfo
   | Aborted String
   | NonFatalError String
   | Initialised
+  deriving stock (Generic)
+  deriving anyclass (Binary)
 
 data BreakFound
   = BreakFound
@@ -336,7 +395,8 @@ data BreakFound
   -- | Found many breakpoints.
   -- Caused by setting breakpoint on a name with multiple matches or many equations.
   | ManyBreaksFound [BreakFound]
-  deriving (Show)
+  deriving stock (Show, Generic)
+  deriving anyclass (Binary)
 
 -- | A reference to a remote thread by remote id
 -- See 'getRemoteThreadId'.
@@ -346,9 +406,12 @@ newtype RemoteThreadId = RemoteThreadId
     -- find the proper remote 'ThreadId' corresponding to this numeric
     -- identifier, lookup the 'remoteThreadIntRef' in the 'ThreadMap'
     }
-    deriving (Show, Eq, Ord, Binary)
+    deriving (Show, Eq, Ord)
+    deriving newtype (Binary)
 
 data SourceKind = IsExpr | IsStmt
+  deriving stock (Show, Generic)
+  deriving anyclass (Binary)
 
 data EvalResult
   = EvalCompleted { resultVal :: String
@@ -368,6 +431,8 @@ data EvalResult
                   }
   -- | Evaluation failed for some reason other than completed/completed-with-exception/stopped.
   | EvalAbortedWith String
+  deriving stock (Generic)
+  deriving anyclass (Binary)
 
 data DebuggeeThread
   = DebuggeeThread
@@ -376,7 +441,8 @@ data DebuggeeThread
     , tName :: !(Maybe String)
     -- ^ Thread label, if there is one
     }
-    deriving (Show)
+  deriving stock (Show, Generic)
+  deriving anyclass (Binary)
 
 
 data DbgStackFrameBCOArgs ref
@@ -387,7 +453,11 @@ data DbgStackFrameBCOArgs ref
     -- ^ offset of bcoArgs in an hypotethical AP_STACK closure,
     --   see Note [Ask the RTS for memory layout of AP_STACK].
     }
-  deriving (Generic, Show)
+  deriving stock (Generic, Show)
+
+-- | Only the 'RemoteRef' version is serialisable, 'ForeignRef's are tied to the
+-- 'GHC.Interp' that made them.
+deriving anyclass instance Binary (DbgStackFrameBCOArgs RemoteRef)
 
 data DbgStackFrame
   = DbgStackFrame
@@ -400,7 +470,18 @@ data DbgStackFrame
     -- If yes, we can leverage the breakpoint info to report scopes.
     , args :: Maybe (DbgStackFrameBCOArgs ForeignRef)
     }
-  deriving (Show)
+  deriving stock (Show)
+
+-- | 'args' is not sent over the wire: a 'ForeignRef' only makes sense to the
+-- 'GHC.Interp' that created it, and only the debugger itself looks at it (it
+-- recomputes the stack frames for every request that needs them). Decoded
+-- frames always have @args = Nothing@.
+instance Binary DbgStackFrame where
+  put (DbgStackFrame n ss bid _args) = do
+    put n
+    put ss
+    put bid
+  get = DbgStackFrame <$> get <*> get <*> get <*> pure Nothing
 
 data ExceptionInfo = ExceptionInfo
   { exceptionInfoTypeName     :: String
@@ -410,7 +491,14 @@ data ExceptionInfo = ExceptionInfo
   , exceptionInfoSourceSpan   :: Maybe SourceSpan
   , exceptionInfoInner        :: [ExceptionInfo]
   }
-  deriving (Show)
+  deriving stock (Show, Generic)
+  deriving anyclass (Binary)
+
+data GhcSessionInfo = GhcSessionInfo
+  { ghcSessionPackageDBs :: [PackageDBFlag]
+  }
+  deriving stock (Show, Generic)
+  deriving anyclass (Binary)
 
 --------------------------------------------------------------------------------
 -- Instances
@@ -419,7 +507,50 @@ data ExceptionInfo = ExceptionInfo
 instance Show GHC.InternalBreakpointId where
   show (GHC.InternalBreakpointId m ix) = "InternalBreakpointId " ++ GHC.showPprUnsafe m ++ " " ++ show ix
 
+deriving stock instance Show PkgDbRef
+deriving stock instance Generic PkgDbRef
+deriving anyclass instance Binary PkgDbRef
+
+deriving stock instance Show PackageDBFlag
+deriving stock instance Generic PackageDBFlag
+deriving anyclass instance Binary PackageDBFlag
+
+-- ** Binary instances for GHC types
+
+-- | Needed for 'PkgDbRef' on GHCs where 'PkgDbPath' takes an @OsPath@.
+-- Each platform code unit is stored as one 'Char', which round-trips exactly.
+instance Binary OsString where
+  put = put . map OsString.toChar . OsString.unpack
+  get = OsString.pack . map OsString.unsafeFromChar <$> get
+
+-- | Serialised as its UTF-8 encoding.
+instance Binary GHC.FastString where
+  put = put . bytesFS
+  get = mkFastStringByteString <$> get
+
+deriving newtype instance Binary GHC.ModuleName
+deriving newtype instance Binary GHC.UnitId
+deriving newtype instance Binary uid => Binary (GHC.Definite uid)
+
+-- | Only the defining fields are serialised, the rest (hash, unique, free
+-- holes) is recomputed by 'GHC.mkInstantiatedUnit' on the way back.
+instance (GHC.IsUnitId uid, Binary uid) => Binary (GHC.GenInstantiatedUnit uid) where
+  put iu = do
+    put (GHC.instUnitInstanceOf iu)
+    put (GHC.instUnitInsts iu)
+  get = GHC.mkInstantiatedUnit <$> get <*> get
+
+deriving stock instance Generic (GHC.GenUnit uid)
+deriving anyclass instance (GHC.IsUnitId uid, Binary uid) => Binary (GHC.GenUnit uid)
+
+deriving stock instance Generic (GHC.GenModule unit)
+deriving anyclass instance Binary unit => Binary (GHC.GenModule unit)
+
+deriving stock instance Generic GHC.InternalBreakpointId
+deriving anyclass instance Binary GHC.InternalBreakpointId
+
 newtype NoShow a = NoShow a
+  deriving newtype (Binary)
 
 instance Show (NoShow a) where
   show _ = "<noshow>"

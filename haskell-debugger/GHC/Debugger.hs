@@ -19,6 +19,7 @@ import qualified GHC.Debugger.Run        as Run
 import qualified GHC.Debugger.Stopped    as Stopped
 import GHC.Debugger.Monad
 import GHC.Debugger.Interface.Messages
+import qualified GHC.Debugger.Monad.Load as Load
 
 --------------------------------------------------------------------------------
 -- * Executing commands
@@ -60,6 +61,7 @@ execute = \case
   GetExceptionInfo threadId -> GotExceptionInfo <$>
     Stopped.getExceptionInfo threadId
 
+  GetGhcSessionInfo -> GotGhcSessionInfo <$> Load.getGhcSessionInfo
   ------------------------------------------------------------------------------
   -- GHC.Debugger.Run
   ------------------------------------------------------------------------------
@@ -75,10 +77,14 @@ execute = \case
   -- Even more generally, I think when we read an handleExecResult we should
   -- probably clear the MVar as soon as possible so we can receive as many paused
   -- thread hits as possible and emit thread paused events.
-  DoResume tid step world -> DidResume <$>
+  --
+  -- Resuming invalidates the variable references handed out so far.
+  DoResume tid step world -> DidResume <$> do
+    clearTermKeys
     Run.doResume tid step world
 
-  DebugExecution { entryPoint, entryFile, runArgs } -> DidExec <$>
+  DebugExecution { entryPoint, entryFile, runArgs } -> DidExec <$> do
+    clearTermKeys
     Run.debugExecution entryFile entryPoint runArgs
 
   -----------------------------------------------------------------------------
