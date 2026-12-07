@@ -117,12 +117,7 @@ so those words do not affect offset calculations.
 #define BCO_FRAME_CTOI_T         9
 
 #define BCO_FRAME_CTOI_TN_BASE  100
-#define BCO_FRAME_CTOI_TN_MAX    62          /* stg_ctoi_t62 is the last in 9.14 */
 #define BCO_FRAME_CTOI_TN(n)    (BCO_FRAME_CTOI_TN_BASE + (n))
-
-#define BCO_FRAME_IS_CTOI_TN(k) \
-    ((k) >= BCO_FRAME_CTOI_TN_BASE && \
-     (k) <= BCO_FRAME_CTOI_TN_BASE + BCO_FRAME_CTOI_TN_MAX)
 
 // BcoFrameEntry represents continuation/apply frames we care about.
 typedef struct {
@@ -149,22 +144,7 @@ static const BcoFrameEntry bco_frame_table[] = {
     ENT(stg_ctoi_V,       BCO_FRAME_CTOI_V,       &stg_ret_v_info)
     ENT_T(0)  ENT_T(1)  ENT_T(2)  ENT_T(3)  ENT_T(4)
     ENT_T(5)  ENT_T(6)  ENT_T(7)  ENT_T(8)
-#if FEW_TUPLE_FRAMES
     ENT_BCO(stg_ctoi_t,   BCO_FRAME_CTOI_T, &stg_ret_t_info, 3)
-#else
-    ENT_T(9)
-    ENT_T(10) ENT_T(11) ENT_T(12) ENT_T(13) ENT_T(14)
-    ENT_T(15) ENT_T(16) ENT_T(17) ENT_T(18) ENT_T(19)
-    ENT_T(20) ENT_T(21) ENT_T(22) ENT_T(23) ENT_T(24)
-    ENT_T(25) ENT_T(26) ENT_T(27) ENT_T(28) ENT_T(29)
-    ENT_T(30) ENT_T(31) ENT_T(32) ENT_T(33) ENT_T(34)
-    ENT_T(35) ENT_T(36) ENT_T(37) ENT_T(38) ENT_T(39)
-    ENT_T(40) ENT_T(41) ENT_T(42) ENT_T(43) ENT_T(44)
-    ENT_T(45) ENT_T(46) ENT_T(47) ENT_T(48) ENT_T(49)
-    ENT_T(50) ENT_T(51) ENT_T(52) ENT_T(53) ENT_T(54)
-    ENT_T(55) ENT_T(56) ENT_T(57) ENT_T(58) ENT_T(59)
-    ENT_T(60) ENT_T(61) ENT_T(62)
-#endif
 };
 
 #undef ENT_T

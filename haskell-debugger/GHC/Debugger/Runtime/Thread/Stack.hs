@@ -17,11 +17,7 @@ import GHCi.RemoteTypes
 import GHC.Debugger.Monad
 import GHC.Debugger.Runtime.Interpreter.Types
 
-#if MIN_VERSION_ghc(9,14,2)
 import qualified GHC.Debugger.Runtime.Interpreter as Debuggee
-#else
-import qualified GHC.Debugger.Runtime.Interpreter.Legacy as Debuggee
-#endif
 
 --------------------------------------------------------------------------------
 -- * Thread stack frames

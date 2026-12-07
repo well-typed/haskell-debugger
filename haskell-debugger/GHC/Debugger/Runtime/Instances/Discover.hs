@@ -123,11 +123,7 @@ findDebugViewInstance needle_ty = do
           hsc_env $ do
 
         -- Types used by DebugView.
-#if MIN_VERSION_ghc(9,14,2)
         let lookupTyConName occ = greName <$> lookupTypeOccRn occ
-#else
-        let lookupTyConName occ = lookupTypeOccRn occ
-#endif
         varValueIOTy    <-  fmap mkTyConTy . tcLookupTyCon
                         =<< lookupTyConName (mkOrig modl (mkTcOcc "VarValueIO"))
         varFieldsIOTy   <-  fmap mkTyConTy . tcLookupTyCon

@@ -143,6 +143,9 @@ library
                       GHC.Debugger.Runtime.Thread.Stack,
                       GHC.Debugger.Runtime.Thread.Resume,
 
+                      -- Custom external interpreter
+                      GHC.Debugger.Runtime.Interpreter,
+                      GHC.Debugger.Runtime.Interpreter.Custom,
                       GHC.Debugger.Runtime.Interpreter.Types,
 
                       GHC.Debugger.Monad,
@@ -160,24 +163,13 @@ library
                       GHC.Debugger.Data.ThreadMap,
                       GHC.Debugger.Data.Supervisor,
 
-    if impl(ghc >= 9.14.2)
-      exposed-modules:
-                      -- Custom external interpreter
-                      GHC.Debugger.Runtime.Interpreter,
-                      GHC.Debugger.Runtime.Interpreter.Custom
-      build-depends:  hie-bios >= 0.22
-
-    if impl(ghc < 9.14.2)
-      exposed-modules:
-                      GHC.Debugger.Runtime.Interpreter.Legacy
-
     default-extensions: CPP
     build-depends:    base >= 4.22 && < 5,
-                      ghc >= 9.14 && < 10.2, ghci >= 9.14 && < 10.2,
-                      ghc-boot-th >= 9.14 && < 10.2,
-                      ghc-boot >= 9.14 && < 10.2,
-                      ghc-experimental >= 9.1401 && < 10.2000,
-                      ghc-heap >= 9.14 && < 10.2,
+                      ghc >= 9.14.2 && < 10.2, ghci >= 9.14.2 && < 10.2,
+                      ghc-boot-th >= 9.14.2 && < 10.2,
+                      ghc-boot >= 9.14.2 && < 10.2,
+                      ghc-experimental >= 9.1402 && < 10.2000,
+                      ghc-heap >= 9.14.2 && < 10.2,
                       array >= 0.5.8 && < 0.6,
                       containers >= 0.7 && < 0.9,
                       mtl >= 2.3 && < 3,
@@ -192,7 +184,7 @@ library
                       cryptohash-sha1 >= 0.11.101.0 && < 0.12,
                       base16-bytestring >= 1.0.2.0 && < 1.1,
                       aeson >= 2.2.3 && < 2.3,
-                      hie-bios >= 0.15 && < 0.23,
+                      hie-bios >= 0.22 && < 0.23,
                       file-embed >= 0.0.16 && < 0.1,
                       attoparsec >= 0.13 && < 0.15,
                       time >= 1.14 && < 2,
@@ -208,10 +200,6 @@ library
 
     if !os(windows)
         build-depends: unix >= 2.8.6 && < 2.9,
-
-    if impl(ghc>=9.14.2)
-        -- from 9.14.2, we have much fewer stg_ctoi_t<N>_info hardcoded frames
-        cc-options: -DFEW_TUPLE_FRAMES
 
     if flag(testing)
         cpp-options: -DTESTING
@@ -324,18 +312,6 @@ executable hdb
     ghc-options: -threaded
     -- See Note [Custom external interpreter]
     ghc-options: -fkeep-cafs
-
-    -- With GHC < 9.14.2, the interpreter loads GHC.Debugger.Runtime.FFIInspect
-    -- at runtime and looks up its C functions in hdb. Make sure that a static
-    -- hdb still contains them (#386).
-    if impl(ghc < 9.14.2)
-        if os(darwin)
-            ld-options: -Wl,-u,_bco_args_offset -Wl,-u,_stack_bco_frame_selftest
-        elif !os(windows)
-            -- The lookup uses dlsym, so they must also be in the dynamic symbol table.
-            ld-options: -Wl,-u,bco_args_offset -Wl,-u,stack_bco_frame_selftest
-                        -Wl,--export-dynamic-symbol=bco_args_offset
-                        -Wl,--export-dynamic-symbol=stack_bco_frame_selftest
 
 test-suite haskell-debugger-test
     import:           warnings, multithreaded_cpp

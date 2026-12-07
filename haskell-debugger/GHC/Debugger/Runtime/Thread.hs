@@ -50,11 +50,7 @@ import GHC.Debugger.Runtime.Interpreter.Types
 import qualified GHC.Debugger.Runtime.Eval.RemoteExpr as Remote
 import qualified GHC.Debugger.Runtime.Eval.RemoteExpr.Builtin as Remote
 
-#if MIN_VERSION_ghc(9,14,2)
 import qualified GHC.Debugger.Runtime.Interpreter as Debuggee
-#else
-import qualified GHC.Debugger.Runtime.Interpreter.Legacy as Debuggee
-#endif
 
 #ifdef GHC_HAS_MULTITHREADED_DBG
 -- Shim to keep rest of codebase as is despite resumeContext now being just ForeignRef ThreadId

@@ -46,9 +46,7 @@ import qualified GHC.Linker.Loader as Loader
 #if MIN_VERSION_ghc(10,0,0)
 import qualified GHC.Linker.Types as Loader
 #endif
-#if MIN_VERSION_ghc(9,14,2)
 import qualified System.OsString as OsString
-#endif
 import qualified Data.Text as T
 import qualified Control.Monad.Catch.Pure as MC
 import Language.Haskell.TH (namePackage)
@@ -209,14 +207,8 @@ scriptEvalThread logger runConf debugExecutionArgs ghcs dbgBackend gi = do
 
 getDBs :: GhcSessionInfo -> IO [GHC.PackageDBFlag]
 getDBs GhcSessionInfo{..} = do
-  extra <- traverse toPackagePath =<< lookupEnv "HDB_SCRIPT_PACKAGEDB"
+  extra <- traverse OsString.encodeUtf =<< lookupEnv "HDB_SCRIPT_PACKAGEDB"
   pure $ ghcSessionPackageDBs ++ [GHC.PackageDB (GHC.PkgDbPath s) | Just s <- [extra]]
-  where
-#if MIN_VERSION_ghc(9,14,2)
-    toPackagePath = OsString.encodeUtf
-#else
-    toPackagePath = pure
-#endif
 
 getDepsAndDBs :: GhcSessionInfo -> Ghc ([GHC.UnitId], [GHC.PackageDBFlag])
 getDepsAndDBs gsi = do

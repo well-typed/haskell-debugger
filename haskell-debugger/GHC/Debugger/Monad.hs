@@ -229,11 +229,6 @@ runDebuggerAction l rootDir extraGhcArgs conf loadHomeUnit (Debugger action) =
       let loadedBuiltinModNames = [] :: [ModuleName]
 #endif
 
-#if !MIN_VERSION_ghc(9,14,2)
-      loadFFIInspect l buildWays
-#endif
-
-      -- Loaded later so it can depend on FFIInspect if needed.
       loadInternal l buildWays
 
 

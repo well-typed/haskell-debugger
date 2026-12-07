@@ -517,7 +517,7 @@ deriving anyclass instance Binary PackageDBFlag
 
 -- ** Binary instances for GHC types
 
--- | Needed for 'PkgDbRef' on GHCs where 'PkgDbPath' takes an @OsPath@.
+-- | Needed for 'PkgDbRef', whose 'PkgDbPath' takes an @OsPath@.
 -- Each platform code unit is stored as one 'Char', which round-trips exactly.
 instance Binary OsString where
   put = put . map OsString.toChar . OsString.unpack

@@ -64,9 +64,7 @@ import System.Timeout (timeout)
 import GHC.Debugger.Data.Supervisor
 import GHC.Debugger.Script (ScriptMsg(..))
 
-#if MIN_VERSION_ghc(9,14,2)
 import GHC.Debugger.Runtime.Interpreter.Custom (dbgInterpCmdHandler)
-#endif
 
 --------------------------------------------------------------------------------
 
@@ -142,12 +140,8 @@ main = handleSigTermTopLevel $ do
       GHCi.installSignalHandlers
       pipe <- GHCi.mkPipeFromHandles inh outh
       let verbose = verbosity <= Info -- Debug || Info
-#if MIN_VERSION_ghc(9,14,2)
       uninterruptibleMask $ \restore -> do
         GHCi.servWithCustom verbose hook pipe restore dbgInterpCmdHandler
-#else
-      uninterruptibleMask $ GHCi.serv verbose hook pipe
-#endif
       where hook = return -- empty hook
         -- we cannot allow any async exceptions while communicating, because
         -- we will lose sync in the protocol, hence uninterruptibleMask.
