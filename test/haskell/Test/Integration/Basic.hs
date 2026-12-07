@@ -32,6 +32,7 @@ basicTests =
             [ testCase "report error on missing entryFile" reportMissingEntryFile
             , testCase "minimal configuration with just entryFile" minimalConfig
             , testCase "accepts internalInterpreter launch option" internalInterpreterOption
+            , testCase "report error when project loading fails" reportErrorWhenProjectLoadingFails
             ]
         ]
     , testGroup "Multi-module standalone (no cabal/hie.yaml)"
@@ -84,6 +85,22 @@ reportMissingEntryFile =
       let cfg = (mkLaunchConfig test_dir "Main.hs") { lcEntryFile = Nothing }
       Response{responseSuccess} <- sync $ launchWith cfg
       liftIO $ assertBool "Expected test to fail with no entry file, but got success: true"
+        (not responseSuccess)
+
+reportErrorWhenProjectLoadingFails :: Assertion
+reportErrorWhenProjectLoadingFails =
+  withTestDAPServer "test/integration/T71" [] $ \test_dir server ->
+    withTestDAPServerClientWith False (\msg val -> do
+        assertBool ("Expected debugger-thread abort, got: " ++ msg)
+          ("Aborted debugger thread:" `List.isInfixOf` msg)
+        pure (Just val)
+      ) server $ do
+      liftIO $ writeFile (test_dir </> "Main.hs") "main = (\n"
+      _ <- sync $ launchWith (mkLaunchConfig test_dir "Main.hs")
+      Response{responseSuccess} <- sync $
+        setLineBreakpoints test_dir "Main.hs" [1]
+      liftIO $ assertBool
+        "Expected setBreakpoints to fail after project loading failed"
         (not responseSuccess)
 
 
