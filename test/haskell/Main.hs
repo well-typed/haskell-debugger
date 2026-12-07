@@ -48,7 +48,9 @@ import qualified Data.Text as T
 main :: IO ()
 main = do
   env <- getEnvironment
-  let mkTest = mkGoldenTest (maybe False read (lookup "KEEP_TEMP_DIRS" env)) env
+  let mkTest flags path =
+        mkGoldenTest (maybe False read (lookup "KEEP_TEMP_DIRS" env)) env flags path
+          <$> goldenPathFor path
   golden_tests_paths <- findByExtension [".hdb-test"] "test/golden"
     `catch` \(e::IOException) -> do
        hPutStrLn stderr "-- !! ERROR !! -----------------------------------------------------------------"
@@ -75,8 +77,8 @@ main = do
   -- (since they run as separate processes). To use a single golden test file for
   -- both modes, we disable IPE backtraces by default in tests.
   let baseFlags = "--disable-ipe-backtraces"
-  let default_goldens   = map (mkTest baseFlags) testsForExternal
-  let intinterp_goldens = map (mkTest ("--internal-interpreter " ++ baseFlags)) testsForInternal
+  default_goldens   <- traverse (mkTest baseFlags) testsForExternal
+  intinterp_goldens <- traverse (mkTest ("--internal-interpreter " ++ baseFlags)) testsForInternal
   let individualTimeout = 5*60*1_000_000
 
   defaultMain $ localOption (mkTimeout individualTimeout) $ wrapTest
@@ -142,16 +144,21 @@ relabelExpectedFail r@Tasty.Result{..} =
       Nothing -> r
       Just rest -> Tasty.Result{resultShortDescription = "ExpectedFail" ++ rest, ..}
 
+-- | Pick full version if stdout file exists (e.g. ...ghc-9.14.2.hdb-stdout),
+-- otherwise major version (e.g. ...ghc-9.14.hdb-stdout)
+goldenPathFor :: FilePath -> IO FilePath
+goldenPathFor path = do
+  let golden tag = replaceExtension path (".ghc-" ++ tag ++ ".hdb-stdout")
+      exact = golden __GLASGOW_HASKELL_FULL_VERSION__
+  hasExact <- doesFileExist exact
+  pure $ if hasExact then exact else golden (show (__GLASGOW_HASKELL__ :: Int))
+
 -- | Receives as an argument the path to the @*.hdb-test@ which contains the
 -- shell invocation for running
-mkGoldenTest :: Bool -> [(String, String)] -> FilePath -> String -> TestTree
-mkGoldenTest keepTmpDirs inheritedEnv flags path = goldenVsStringComparing testName goldenPath topAction
+mkGoldenTest :: Bool -> [(String, String)] -> String -> FilePath -> FilePath -> TestTree
+mkGoldenTest keepTmpDirs inheritedEnv flags path goldenPath = goldenVsStringComparing testName goldenPath topAction
   where
-    ghcVersionTag :: String
-    ghcVersionTag = show (__GLASGOW_HASKELL__ :: Int)
-
     testName   = takeBaseName     path
-    goldenPath = replaceExtension path (".ghc-" ++ ghcVersionTag ++ ".hdb-stdout")
 
     noTmpDir = ".no-tmp-dir" `isInfixOf` testName
 

@@ -1,5 +1,4 @@
-[1 of 3] Compiling GHC.Debugger.View.Class ( in-memory:GHC.Debugger.View.Class, in-memory:GHC.Debugger.View.gbc )[haskell-debugger-view-in-memory]
-[2 of 3] Compiling Main             ( <TEMPORARY-DIRECTORY>/prog/Main.hs, <TEMPORARY-DIRECTORY>/.hdb-cache/<CACHE-ENTRY>/Main.gbc )[main]
+[1 of 2] Compiling Main             ( <TEMPORARY-DIRECTORY>/prog/Main.hs, interpreted )[main]
 (hdb) BreakFoundNoLoc {changed = True}
 (hdb) About to throw
 Handling exception: boom outer
@@ -7,7 +6,12 @@ Stopped at breakpoint
 Exception: ErrorCall
 Message: boom while handling
 Call stack:
-  While handling boom outer
+  While handling ghc-internal:GHC.Internal.Exception.ErrorCall:
+    |
+    | boom outer
+    |
+    | HasCallStack backtrace:
+    |   error, called at <TEMPORARY-DIRECTORY>/prog/Main.hs:8:10 in main:Main
   
   HasCallStack backtrace:
     error, called at <TEMPORARY-DIRECTORY>/prog/Main.hs:14:3 in main:Main
@@ -19,4 +23,4 @@ Inner exceptions:
       error, called at <TEMPORARY-DIRECTORY>/prog/Main.hs:8:10 in main:Main
 
 Exception location: <TEMPORARY-DIRECTORY>/prog/Main.hs:14:3
-(hdb) 
+(hdb) Exiting...
