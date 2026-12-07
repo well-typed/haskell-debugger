@@ -67,13 +67,13 @@ jobs:
         if: matrix.platform.runner == 'macOS-latest'
         with:
           path: ~/.ghcup
-          key: ${{ runner.os }}-ghc-9.14.1
-          restore-keys: ${{ runner.os }}-ghc-9.14.1
+          key: ${{ runner.os }}-ghc-9.14.2
+          restore-keys: ${{ runner.os }}-ghc-9.14.2
 
       - uses: haskell-actions/setup@v2
         id: setup
         with:
-          ghc-version: 9.14.1
+          ghc-version: 9.14.2
           cabal-version: 3.16
           ghcup-release-channel: https://raw.githubusercontent.com/haskell/ghcup-metadata/master/ghcup-0.0.9.yaml
 
