@@ -68,7 +68,6 @@ dbgInterpCmdTag = 0x25
 runDbgInterpCmd :: DbgInterpCmd a -> IO a
 runDbgInterpCmd = \case
   ListThreads -> mapM threadInfo =<< listThreads
-  -- decodeStackWithIpe exposed from 9.14.2 onwards (see #27065)
   DecodeThreadStack threadIdRef -> do
     -- We clone the stack of the thread and decode it in the external interpreter to avoid
     -- any potential issues with decoding the stack in the main interpreter, which can be
@@ -145,11 +144,7 @@ stackFrameInfo _ _
 
 stackAnnoToStackFrameInfo :: SomeStackAnnotation -> StackFrameInfo ref
 stackAnnoToStackFrameInfo stack_anno =
-#if MIN_VERSION_ghc_experimental(9,1402,0)
   StackFrameAnnotation (stackAnnotationSourceLocation stack_anno) (displayStackAnnotationShort stack_anno)
-#else
-  StackFrameAnnotation Nothing {-No source locations yet-} (displayStackAnnotation stack_anno)
-#endif
 
 -- | Try to find a BRK_FUN breakpoint location at the start of a BCO heap closure
 lookupBCOBreakpoint :: Heap.GenClosure Box -> IO (Maybe InternalBreakpointId)

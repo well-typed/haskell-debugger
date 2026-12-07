@@ -4,7 +4,7 @@
 Stopped at breakpoint
 (hdb) _result : IO () = <fn> :: IO ()
 doit : forall {b}. b -> IO () = <fn> :: forall {b}. b -> IO ()
-y : D Char -> Char = <fn> :: D Char -> Char
+y : D Char = <fn> :: D Char
 x : forall a. (a ~ IO ()) => a = <fn> :: forall a. (a ~ IO ()) => a
 ix : B = _
   ix : B = B (Left _)

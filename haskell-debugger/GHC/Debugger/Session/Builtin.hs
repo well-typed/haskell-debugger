@@ -28,14 +28,6 @@ module GHC.Debugger.Session.Builtin
   , lookupNoPrintConstant
   , runInternal
 
-#if !MIN_VERSION_ghc(9,14,2)
-  -- * FFIInspect unit
-  -- ** Modules
-  , debuggerRuntimeFFIInspectModName, debuggerRuntimeFFIInspectContents
-  -- ** In memory unit
-  , addInMemoryFFIInspectUnit
-  , hsDebuggerFFIInspectUnitId
-#endif
   -- * Helpers
   , makeInMemoryTarget
   )
@@ -44,10 +36,6 @@ module GHC.Debugger.Session.Builtin
 import Data.FileEmbed
 import Data.Function
 import Data.Time
-#if !MIN_VERSION_ghc(9,14,2)
-import Data.Maybe
-import qualified Data.Foldable as Foldable
-#endif
 
 import GHC
 import GHC.Unit
@@ -131,20 +119,6 @@ addInMemoryHsDebuggerViewUnit = addInMemoryUnit
   hsDebuggerViewInMemoryUnitId
   (PackageName "haskell-debugger-view")
 
-#if !MIN_VERSION_ghc(9,14,2)
--- | The fixed unit-id (@haskell-debugger-ffi-inspect@) used to load @GHC.Debugger.Runtime.FFIInspect@ in the debuggee when we can't have custom ghci-serv commands.
-hsDebuggerFFIInspectUnitId :: UnitId
-hsDebuggerFFIInspectUnitId = stringToUnitId "haskell-debugger-ffi-inspect"
-
-addInMemoryFFIInspectUnit :: GhcMonad m => [UnitId] -> DynFlags -> m UnitId
-addInMemoryFFIInspectUnit deps dflags = do
-  addInMemoryUnit
-    hsDebuggerFFIInspectUnitId
-    (coerce hsDebuggerFFIInspectUnitId)
-    deps dflags
-  return hsDebuggerFFIInspectUnitId
-#endif
-
 -- run internal here serves to overwrite certain flags while executing the
 -- internal "evalWrapper" computation which is not relevant to the user.
 runInternal :: GhcMonad m => m a -> m a
@@ -179,11 +153,7 @@ addInMemoryDebuggerInternalUnit dflags = do
   us <- hsc_units <$> getSession
   Just deps' <- pure $ mapM (lookupPackageName us . PackageName) ["ghc-heap","ghci"]
 
-  let deps = baseUnitId dflags
-#if !MIN_VERSION_ghc(9,14,2)
-        : hsDebuggerFFIInspectUnitId
-#endif
-        : deps'
+  let deps = baseUnitId dflags : deps'
   addInMemoryUnit
     debuggerInternalUnitId
     (coerce debuggerInternalUnitId)
@@ -296,12 +266,7 @@ addInMemoryUnit' :: GhcMonad m
 addInMemoryUnit' uid imhdv_dflags = do
   -- imhdv_dflags <- mkInMemoryUnitDynFlags uid (PackageName pkgName) base_uids initialDynFlags
   hsc_env <- getSession
-#if MIN_VERSION_ghc(9,14,2)
   (unit_state,home_unit,mconstants) <- liftIO $ State.initUnits (hsc_logger hsc_env) imhdv_dflags (hscUIC hsc_env) $ HUG.allUnits $ hsc_HUG $ hsc_env
-#else
-  let cached_unit_dbs = concat . catMaybes . fmap HUG.homeUnitEnv_unit_dbs $ Foldable.toList (hsc_HUG hsc_env)
-  (dbs,unit_state,home_unit,mconstants) <- liftIO $ State.initUnits (hsc_logger hsc_env) imhdv_dflags (Just cached_unit_dbs) $ HUG.allUnits $ hsc_HUG $ hsc_env
-#endif
   updated_dflags <- liftIO $ updatePlatformConstants imhdv_dflags mconstants
   emptyHpt <- liftIO HPT.emptyHomePackageTable
   modifySession $ \env ->
@@ -310,9 +275,6 @@ addInMemoryUnit' uid imhdv_dflags = do
       & hscUpdateHUG (\hug ->
           let hdv_hue = HUG.HomeUnitEnv
                { HUG.homeUnitEnv_units = unit_state
-#if !MIN_VERSION_ghc(9,14,2)
-               , HUG.homeUnitEnv_unit_dbs = Just dbs
-#endif
                , HUG.homeUnitEnv_dflags = updated_dflags
                , HUG.homeUnitEnv_hpt = emptyHpt
                , HUG.homeUnitEnv_home_unit = Just home_unit
@@ -343,8 +305,6 @@ In a few cases we want to compile and run debugger code on the interpreter, e.g.
 - format and print messages for logging breakpoints
 - Specialize `evalWrapper` to provided arguments
 
-and more uses if you include .Legacy.
-
 There is however a challenge: the normally active unit is
 `interactiveGhcDebugger`, which depends on the debuggee units, so we can't be
 sure how module names are resolved: if the intended module is shadowed by
@@ -374,9 +334,6 @@ Reccommendations for runtime code:
   - Prefer plain function application rather than syntactic sugar (even list or tuple syntax counts as sugar).
   - Define an helper in GHC.Debugger.Runtime.Internal rather than evaluate a larger expression.
   - If compiling exclusively internal code, use `runInternal`.
-
-For .Legacy the reccommendation is relaxed to the use of runInternal, as it
-should be sufficient and avoids polishing a module we want to get rid of.
 -}
 
 
@@ -399,15 +356,6 @@ debuggerViewTextContents = stringToStringBuffer $(embedStringFile =<< makeRelati
 -- | GHC.Debugger.View.ByteString
 debuggerViewByteStringContents :: StringBuffer
 debuggerViewByteStringContents = stringToStringBuffer $(embedStringFile =<< makeRelativeToProject "haskell-debugger-view/src/GHC/Debugger/View/ByteString.hs")
-
-#if !MIN_VERSION_ghc(9,14,2)
-debuggerRuntimeFFIInspectModName :: ModuleName
-debuggerRuntimeFFIInspectModName = mkModuleName "GHC.Debugger.Runtime.FFIInspect"
-
--- | The contents of GHC.Debugger.Runtime.FFIInspect in memory
-debuggerRuntimeFFIInspectContents :: StringBuffer
-debuggerRuntimeFFIInspectContents = stringToStringBuffer $(embedStringFile =<< makeRelativeToProject "haskell-debugger/GHC/Debugger/Runtime/FFIInspect.hs")
-#endif
 
 debuggerRuntimeInternalModName :: ModuleName
 debuggerRuntimeInternalModName = mkModuleName "GHC.Debugger.Runtime.Internal"

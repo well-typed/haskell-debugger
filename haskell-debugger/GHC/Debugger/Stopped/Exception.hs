@@ -9,8 +9,6 @@ module GHC.Debugger.Stopped.Exception
   , defaultExceptionInfo
   ) where
 
-import Data.Maybe
-
 import GHC
 
 import GHC.Debugger.Monad
@@ -20,12 +18,7 @@ import GHC.Debugger.Interface.Messages
   )
 import GHC.Debugger.Runtime.Thread
 import GHCi.RemoteTypes
-#if MIN_VERSION_ghc(9,14,2)
 import qualified GHC.Debugger.Runtime.Interpreter as Debuggee
-#else
-import qualified GHC.Debugger.Runtime.Interpreter.Legacy as Debuggee
-#endif
-import Control.Exception (SomeException)
 
 -- | Retrieve structured exception information for the requested thread when
 -- the debugger is currently stopped on an exception.
@@ -37,20 +30,9 @@ getExceptionInfo req_tid = GHC.getResumeContext >>= \case
   r:_ -> do
     r_tid <- getRemoteThreadIdFromRemoteContext (GHC.resumeContext r)
     case (r_tid == req_tid, GHC.resumeBreakpointId r) of
-      (True, Nothing) -> do
-        let excRef = resumeApStack r
-        fromMaybe defaultExceptionInfo <$> exceptionInfoFromContext (castForeignRef excRef)
+      (True, Nothing) ->
+        Debuggee.collectExceptionInfo (castForeignRef (resumeApStack r))
       _ -> return defaultExceptionInfo
-
--- | Evaluate helper code inside the debuggee that turns the exception context
--- into our 'ExceptionInfo' structure.
-exceptionInfoFromContext :: ForeignRef SomeException -> Debugger (Maybe ExceptionInfo)
-exceptionInfoFromContext excRef = do
-#if MIN_VERSION_ghc(9,14,2)
-  Just <$> Debuggee.collectExceptionInfo excRef
-#else
-  Debuggee.collectExceptionInfo excRef
-#endif
 
 -- | Placeholder exception info returned when the context could not be
 -- inspected.

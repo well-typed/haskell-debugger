@@ -46,9 +46,7 @@ import System.IO (hGetLine, IOMode(..), openFile, Handle)
 import qualified GHC.Linker.Loader as Loader
 import GHC.Stack.Annotation
 import GHC.Platform.Ways
-#if MIN_VERSION_ghc(9,14,2)
 import GHC.Data.FastString.Env (emptyFsEnv)
-#endif
 import GHC.Debugger.Utils.Orphans () -- bring orphan instances to everything which uses `Debugger`
 
 data InterpreterSettings = InterpreterSettings
@@ -189,12 +187,8 @@ extInterpFromListeningSocket sock0 = do
       lookup_cache <- mkInterpSymbolCache
       s            <- newMVar $ InterpRunning inst
       loader       <- Loader.uninitializedLoader
-#if MIN_VERSION_ghc(9,14,2)
       fs_cache     <- newMVar emptyFsEnv
       return (Interp (ExternalInterp (ExtIServ (ExtInterpState conf s))) loader lookup_cache fs_cache)
-#else
-      return (Interp (ExternalInterp (ExtIServ (ExtInterpState conf s))) loader lookup_cache)
-#endif
       )
 
 mkCliInterpreterSettings :: Bool -> Maybe FilePath -> IO InterpreterSettings

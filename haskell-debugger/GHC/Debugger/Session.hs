@@ -84,9 +84,7 @@ import GHC.Utils.Monad as GHC
 import GHC.Unit.Home.Graph
 import GHC.Unit.Home.PackageTable
 import GHC.Unit.Env
-#if MIN_VERSION_ghc(9,14,2)
 import GHC.Unit.External.Index (UnitIndexCache)
-#endif
 import GHC.Unit.Types
 import qualified GHC.Unit.State                        as State
 import GHC.Driver.Env
@@ -204,11 +202,7 @@ createHomeUnitGraph logger _uenv unitDflags = do
 
   unitEnvList <- flip traverse unitDflags $ \ dflags -> do
     let uid = homeUnitId_ dflags
-#if MIN_VERSION_ghc(9,14,2)
     hue <- setupNewHomeUnitEnv home_units logger dflags (ue_uic _uenv)
-#else
-    hue <- setupNewHomeUnitEnv home_units logger dflags Nothing
-#endif
     assert (homeUnitId_ (homeUnitEnv_dflags hue) == uid) $
       pure (uid, hue)
 
@@ -233,23 +227,13 @@ fixHomeUnitsDynFlagsForIIDecl = do
 --   The actual dependencies are specified by the @packageFlags@ in the @DynFlags@ argument.
 setupNewHomeUnitEnv
   :: Set UnitId -> GHC.Logger -> DynFlags
-#if MIN_VERSION_ghc(9,14,2)
   -> UnitIndexCache
-#else
-  -> Maybe [GHC.UnitDatabase UnitId]
-#endif
   -> IO HomeUnitEnv
 setupNewHomeUnitEnv hug_keys logger dflags cached_dbs = do
   emptyHpt <- emptyHomePackageTable
-#if MIN_VERSION_ghc(9,14,2)
   (unit_state,home_unit,mconstants) <- State.initUnits logger dflags cached_dbs hug_keys
   updated_dflags <- GHC.updatePlatformConstants dflags mconstants
   pure $ mkHomeUnitEnv unit_state updated_dflags emptyHpt (Just home_unit)
-#else
-  (dbs,unit_state,home_unit,mconstants) <- State.initUnits logger dflags cached_dbs hug_keys
-  updated_dflags <- GHC.updatePlatformConstants dflags mconstants
-  pure $ mkHomeUnitEnv unit_state (Just dbs) updated_dflags emptyHpt (Just home_unit)
-#endif
 
 -- | Given a set of 'DynFlags', set up the 'UnitEnv' and 'HomeUnitEnv' for this
 -- 'HscEnv'.
@@ -295,18 +279,7 @@ addInteractiveGhcDebuggerUnit' pkgDBs exposed env = do
             (fmap (packageDBFlags . homeUnitEnv_dflags) (Foldable.toList initial_home_graph))
         }
 
-#if MIN_VERSION_ghc(9,14,2)
     setupNewHomeUnitEnv (allUnits initial_home_graph) (hsc_logger env) interactiveDynFlags (hscUIC env)
-#else
-    let cached_unit_dbs = concat . catMaybes . fmap homeUnitEnv_unit_dbs $ Foldable.toList initial_home_graph
-    let unit_db_paths = Set.fromList (concatMap (\p -> [p, fst $ splitFileName p]) $ map GHC.unitDatabasePath cached_unit_dbs)
-    let flag_paths = [ path | PackageDB (PkgDbPath path) <- packageDBFlags interactiveDynFlags]
-    let unit_db_cache = do
-            -- if packageDBFlags has more paths we invalidate the cache.
-            guard (all (`Set.member` unit_db_paths) flag_paths)
-            Just cached_unit_dbs
-    setupNewHomeUnitEnv (allUnits initial_home_graph) (hsc_logger env) interactiveDynFlags unit_db_cache
-#endif
 
   let home_unit_graph =
         HUG.unitEnv_insert interactiveGhcDebuggerUnitId interactiveHomeUnit initial_home_graph
@@ -781,8 +754,3 @@ dropEnd i xs
     | otherwise = f xs (drop i xs)
     where f (a:as) (_:bs) = a : f as bs
           f _ _ = []
-
-#if !MIN_VERSION_ghc(9,14,2)
-deriving instance Ord PkgDbRef
-deriving instance Ord PackageDBFlag
-#endif

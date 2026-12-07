@@ -42,11 +42,7 @@ import GHCi.RemoteTypes (ForeignRef)
 #if MIN_VERSION_ghc(10,0,0)
 import GHC.Linker.Types
 #endif
-#if MIN_VERSION_ghc(9,14,2)
 import qualified GHC.Debugger.Runtime.Interpreter as Debuggee
-#else
-import qualified GHC.Debugger.Runtime.Interpreter.Legacy as Debuggee
-#endif
 
 -- We need a fresh Unique for each Id we bind, because the linker
 -- state is single-threaded and otherwise we'd spam old bindings

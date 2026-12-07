@@ -18,7 +18,13 @@
 >  9      _ -> putStrLn "other"
   10    print (n + 1)
 (hdb) frame 1: foo
-(hdb) No source location
+(hdb)   1  import GHC.Stack.Annotation.Experimental
+  2  main :: IO ()
+> 3  main = annotateStackStringIO "foo" (foo 1)
+            ^^^^^^^^^^^^^^^^^^^^^
+  4  
+  5  foo :: Int -> IO ()
+  6  foo n = do
 (hdb) frame 0: Main.foo
 (hdb) stopped at 8:10-8:24
 (hdb) one
