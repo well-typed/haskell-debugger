@@ -3,6 +3,7 @@
 {-# LANGUAGE RecordWildCards #-}
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE OrPatterns #-}
 {-# LANGUAGE TypeAbstractions #-}
 {-# OPTIONS_GHC -Wno-orphans #-} -- necessary Binary instances
 
@@ -67,7 +68,7 @@ dbgInterpCmdTag = 0x25
 -- | Run a custom 'DbgInterpCmd' directly.
 runDbgInterpCmd :: DbgInterpCmd a -> IO a
 runDbgInterpCmd = \case
-  ListThreads -> mapM threadInfo =<< listThreads
+  ListThreads -> catMaybes <$> (mapM liveThreadInfo =<< listThreads)
   DecodeThreadStack threadIdRef -> do
     -- We clone the stack of the thread and decode it in the external interpreter to avoid
     -- any potential issues with decoding the stack in the main interpreter, which can be
@@ -105,17 +106,23 @@ dbgInterpCmdHandler tag payload
 -- * Implementing each command
 --------------------------------------------------------------------------------
 
--- | Read some info about a Thread from its 'ThreadId'
-threadInfo :: ThreadId -> IO (ThreadInfo RemoteRef)
-threadInfo threadId = do
+-- | Read some info about a Thread from its 'ThreadId', if the thread is still
+-- running or blocked. For a finished or dead thread, return 'Nothing' and make
+-- no 'RemoteRef': the ref would keep the thread alive until the debugger frees
+-- it, so 'listThreads' would return the thread again at the next stop (#305).
+liveThreadInfo :: ThreadId -> IO (Maybe (ThreadInfo RemoteRef))
+liveThreadInfo threadId = do
   status <- threadStatus threadId
-  ref    <- mkRemoteRef threadId
-  label  <- threadLabel threadId
-  pure ThreadInfo
-    { threadInfoRef    = ref
-    , threadInfoLabel  = label
-    , threadInfoStatus = status
-    }
+  case status of
+    (ThreadFinished ; ThreadDied) -> pure Nothing
+    (ThreadRunning ; ThreadBlocked{}) -> do
+      ref   <- mkRemoteRef threadId
+      label <- threadLabel threadId
+      pure $ Just ThreadInfo
+        { threadInfoRef    = ref
+        , threadInfoLabel  = label
+        , threadInfoStatus = status
+        }
 
 -- | Try to make a 'StackFrameInfo' out of the decoded stack frame information:
 --

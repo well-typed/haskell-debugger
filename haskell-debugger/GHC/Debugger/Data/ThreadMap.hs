@@ -7,6 +7,7 @@ module GHC.Debugger.Data.ThreadMap
   , insertThreadMap
   , lookupThreadMap
   , deleteThreadMap
+  , restrictThreadMap
 
   , threadMapToList
 
@@ -17,6 +18,7 @@ module GHC.Debugger.Data.ThreadMap
 import Data.Coerce
 
 import qualified Data.IntMap as IM
+import qualified Data.IntSet as IS
 
 -- | A thread map maintains a mapping between the int thread identifier, which
 -- uniquely identifies a thread spawned by the debuggee, and the (possibly
@@ -34,6 +36,10 @@ lookupThreadMap = IM.lookup
 -- | Insert a remote 'ThreadId' at this unique Int thread identifier
 deleteThreadMap :: Int -> ThreadMap a -> ThreadMap a
 deleteThreadMap = IM.delete
+
+-- | Keep only the threads with these unique Int identifiers
+restrictThreadMap :: [Int] -> ThreadMap a -> ThreadMap a
+restrictThreadMap ids m = IM.restrictKeys m (IS.fromList ids)
 
 -- | > It's empty, what did you expect?
 emptyThreadMap :: ThreadMap a
