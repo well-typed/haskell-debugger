@@ -6,6 +6,8 @@
 * The DAP server listens on 127.0.0.1 instead of 0.0.0.0 by default, so
   other machines cannot connect to it. Set `DAP_HOST=0.0.0.0` to get the old
   behavior.
+* Fixed stepping getting slower with every step in a DAP session. The
+  `threads` request kept every finished thread alive and inspected all of them.
 
 ## 0.15.0.0 -- 2026-11-23
 
