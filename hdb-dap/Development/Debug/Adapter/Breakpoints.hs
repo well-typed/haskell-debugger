@@ -61,9 +61,11 @@ commandSetBreakpoints = do
                     , lineNum   = DAP.sourceBreakpointLine bp
                     , columnNum = DAP.sourceBreakpointColumn bp
                     }
-        (readMaybe @Int =<< (T.unpack <$> DAP.sourceBreakpointHitCondition bp))
-        (T.unpack <$> DAP.sourceBreakpointCondition bp)
-        (T.unpack <$> DAP.sourceBreakpointLogMessage bp)
+        BreakOpts
+          { breakHitCount   = readMaybe @Int =<< (T.unpack <$> DAP.sourceBreakpointHitCondition bp)
+          , breakCondition  = T.unpack <$> DAP.sourceBreakpointCondition bp
+          , breakLogMessage = T.unpack <$> DAP.sourceBreakpointLogMessage bp
+          }
     registerBreakFound bf
 
   sendSetBreakpointsResponse (concat breaks)
@@ -83,9 +85,11 @@ commandSetFunctionBreakpoints = do
     DidSetBreakpoint bf <-
       sendSync $ SetBreakpoint
         FunctionBreak { function  = T.unpack $ DAP.functionBreakpointName bp }
-        (readMaybe @Int =<< (T.unpack <$> DAP.functionBreakpointHitCondition bp))
-        (T.unpack <$> DAP.functionBreakpointCondition bp)
-        Nothing
+        BreakOpts
+          { breakHitCount   = readMaybe @Int =<< (T.unpack <$> DAP.functionBreakpointHitCondition bp)
+          , breakCondition  = T.unpack <$> DAP.functionBreakpointCondition bp
+          , breakLogMessage = Nothing
+          }
     registerBreakFound bf
 
   sendSetFunctionBreakpointsResponse (concat breaks)
@@ -103,11 +107,11 @@ commandSetExceptionBreakpoints = do
   let breakOnError      = BREAK_ON_ERROR `elem` setExceptionBreakpointsArgumentsFilters
 
   when breakOnExceptions $ do
-    DidSetBreakpoint _ <- sendSync (SetBreakpoint OnExceptionsBreak Nothing Nothing Nothing)
+    DidSetBreakpoint _ <- sendSync (SetBreakpoint OnExceptionsBreak (BreakOpts Nothing Nothing Nothing))
     pure ()
 
   when breakOnError $ do
-    DidSetBreakpoint _ <- sendSync (SetBreakpoint OnUncaughtExceptionsBreak Nothing Nothing Nothing)
+    DidSetBreakpoint _ <- sendSync (SetBreakpoint OnUncaughtExceptionsBreak (BreakOpts Nothing Nothing Nothing))
     pure ()
 
   sendSetExceptionBreakpointsResponse

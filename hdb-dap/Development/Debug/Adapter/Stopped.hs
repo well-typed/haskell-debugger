@@ -49,7 +49,7 @@ commandStackTrace :: DebugAdaptor ()
 commandStackTrace = do
   StackTraceArguments{..} <- getArguments
   let threadId = RemoteThreadId stackTraceArgumentsThreadId
-  GotStacktrace stackFrames <- sendSync (GetStacktrace threadId)
+  GotStacktrace (Backtrace stackFrames) <- sendSync (GetStacktrace threadId)
   (responseFrames, newStackFrameMap) <- fmap (unzip . concat) $
     forM (zip stackFrames [0..]) $ \(stackFrame, stackFrameIx) -> do
       freshId <- getFreshId

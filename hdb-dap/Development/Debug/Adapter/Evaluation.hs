@@ -62,10 +62,10 @@ commandEvaluate = do
     EvalAbortedWith e ->
       -- Evaluation failed, we report it but don't terminate.
       sendEvaluateResponse (simpleEvalResp (T.pack e) (T.pack ""))
-    EvalException {resultVal, resultType} ->
-      sendEvaluateResponse (simpleEvalResp (T.pack resultVal) (T.pack resultType))
-    EvalCompleted{resultVal, resultType, resultSourceKind, resultStructureRef} -> do
-      varIx <- case resultStructureRef of
+    EvalException e ->
+      sendEvaluateResponse (simpleEvalResp (T.pack e.val) (T.pack e.type_))
+    EvalCompleted v -> do
+      varIx <- case v.structureRef of
         NoVariables     -> pure 0
         LocalVariables  -> error "Impossible! Eval result ref should always be NoVariables or SpecificVariable"
         ModuleVariables -> error "Impossible! Eval result ref should always be NoVariables or SpecificVariable"
@@ -75,19 +75,19 @@ commandEvaluate = do
           updateDebugSession $ \s ->
             s { variablesMap =
                   IM.insert varId
-                    (VariablesIx (StackFrameIx (RemoteThreadId (-1)) (-1) {- shouldn't be a problem bc it's not Local/Module/Global vars -}) resultStructureRef)
+                    (VariablesIx (StackFrameIx (RemoteThreadId (-1)) (-1) {- shouldn't be a problem bc it's not Local/Module/Global vars -}) v.structureRef)
                     s.variablesMap
               }
           pure varId
 
       let orIfNoResult !x !y
-            | Just IsStmt <- resultSourceKind = y
-            | resultType == "()" = y
+            | Just IsStmt <- v.sourceKind = y
+            | v.type_ == "()" = y
             | otherwise = x
 
       sendEvaluateResponse EvaluateResponse
-        { evaluateResponseResult             = T.pack resultVal `orIfNoResult` T.empty
-        , evaluateResponseType               = T.pack resultType `orIfNoResult` T.empty
+        { evaluateResponseResult             = T.pack v.val `orIfNoResult` T.empty
+        , evaluateResponseType               = T.pack v.type_ `orIfNoResult` T.empty
         , evaluateResponsePresentationHint   = Nothing
         , evaluateResponseVariablesReference = varIx `orIfNoResult` 0
         , evaluateResponseNamedVariables     = Nothing
@@ -109,16 +109,16 @@ handleEvalResult stepping er = case er of
     Output.console (T.pack e)
     sendTerminatedEvent defaultTerminatedEvent
     sendExitedEvent (ExitedEvent 43)
-  EvalCompleted{resultVal, resultType} -> do
-    Output.console (T.pack $ "Evaluation returned: " ++ resultVal ++ " :: " ++ resultType)
+  EvalCompleted v -> do
+    Output.console (T.pack $ "Evaluation returned: " ++ show v)
     sendTerminatedEvent defaultTerminatedEvent
     sendExitedEvent (ExitedEvent 0)
-  EvalException{resultVal, resultType} -> do
-    Output.stderr (T.pack $ "Uncaught exception of type " ++ resultType ++ " was thrown!")
-    Output.stderr (T.pack resultVal)
+  EvalException e -> do
+    Output.stderr (T.pack $ "Uncaught exception of type " ++ e.type_ ++ " was thrown!")
+    Output.stderr (T.pack e.val)
     sendTerminatedEvent defaultTerminatedEvent
     sendExitedEvent (ExitedEvent 42)
-  EvalStopped {breakId = Nothing, breakThread} ->
+  EvalStopped Break{breakId = Nothing, breakThread} ->
     sendStoppedEvent
       defaultStoppedEvent {
         stoppedEventAllThreadsStopped = False -- TODO: Allow configuring "YES"
@@ -126,7 +126,7 @@ handleEvalResult stepping er = case er of
       , stoppedEventHitBreakpointIds = []
       , stoppedEventThreadId = Just $ remoteThreadIntRef breakThread
       }
-  EvalStopped {breakId = Just bid, breakThread} -> do
+  EvalStopped Break{breakId = Just bid, breakThread} -> do
     DAS{breakpointMap} <- getDebugSession
     sendStoppedEvent
       defaultStoppedEvent {

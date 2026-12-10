@@ -390,10 +390,14 @@ debuggerScriptUnitDeps =
   , "exceptions"
   , "text"
   , "bytestring"
+  , "transformers"
+  , "mtl"
   ]
 
 debuggerScriptModules :: [(ModuleName,StringBuffer)]
 debuggerScriptModules =
  [ (,) (mkModuleName "GHC.Debugger.Interface.Messages") (stringToStringBuffer $(embedStringFile =<< makeRelativeToProject "haskell-debugger-script/src/GHC/Debugger/Interface/Messages.hs"))
+ , (,) (mkModuleName "GHC.Debugger.Script.Monad") (stringToStringBuffer $(embedStringFile =<< makeRelativeToProject "haskell-debugger-script/src/GHC/Debugger/Script/Monad.hs"))
+ , (,) (mkModuleName "GHC.Debugger.Script.REPL") (stringToStringBuffer $(embedStringFile =<< makeRelativeToProject "haskell-debugger-script/src/GHC/Debugger/Script/REPL.hs"))
  , (,) (mkModuleName "GHC.Debugger.Script") (stringToStringBuffer $(embedStringFile =<< makeRelativeToProject "haskell-debugger-script/src/GHC/Debugger/Script.hs"))
  ]

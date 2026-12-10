@@ -42,6 +42,8 @@ extra-source-files: haskell-debugger-view/src/GHC/Debugger/View/Class.hs
                     haskell-debugger-view/CHANGELOG.md
                     haskell-debugger-script/src/GHC/Debugger/Interface/Messages.hs
                     haskell-debugger-script/src/GHC/Debugger/Script.hs
+                    haskell-debugger-script/src/GHC/Debugger/Script/Monad.hs
+                    haskell-debugger-script/src/GHC/Debugger/Script/REPL.hs
                     haskell-debugger-script/haskell-debugger-script.cabal
                     haskell-debugger-script/LICENSE
 

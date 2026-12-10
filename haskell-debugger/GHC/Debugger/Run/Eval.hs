@@ -60,7 +60,7 @@ addImport s = handleError $ withGlobalIC $ do
   imports <- getGlobalImports
   -- frame evaluation scopes will update their imports to match these when needed.
   setGlobalImports (IIDecl idecl : imports)
-  pure $ EvalCompleted "" "" Nothing NoVariables
+  pure $ EvalCompleted (Value "" "" Nothing NoVariables)
   where
     handleError m = m `MC.catch` \ (e::SourceError) -> do
       pure $ EvalAbortedWith $ displayException e
@@ -101,7 +101,7 @@ doEval handleExecResult scope expr = withThreadBreakEnv scope $ do
         _ -> IsStmt
 
     addSourceKind :: SourceKind -> EvalResult -> EvalResult
-    addSourceKind k EvalCompleted{..} = EvalCompleted{resultSourceKind = Just k, ..}
+    addSourceKind k (EvalCompleted v) = EvalCompleted v{sourceKind = Just k}
     addSourceKind _ r = r
 
 -- | Pre-condition: inner action does not alter imports.

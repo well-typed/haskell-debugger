@@ -18,7 +18,7 @@ import Development.Debug.ScriptRuntime
 import Colog.Core
 
 import GHC.Debugger.Monad
-import GHC.Debugger hiding (Command)
+import GHC.Debugger hiding (Command, Break)
 import Control.Monad
 import GHC.Debugger.Script (DebugExecutionArgs(..))
 import GHC.Debugger.Data.Supervisor
