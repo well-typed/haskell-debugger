@@ -4,6 +4,7 @@
              DataKinds,
              OverloadedStrings,
              DuplicateRecordFields,
+             OverloadedRecordDot,
              TypeApplications
              #-}
 {-# LANGUAGE DerivingStrategies #-}
@@ -72,21 +73,14 @@ data DbgBackend = DbgBackend
   }
 
 --------------------------------------------------------------------------------
--- Commands
+-- Messages
 --------------------------------------------------------------------------------
 
 -- | The commands sent to the debugger
 data Command
 
   -- | Set a breakpoint on a given function, or module by line number
-  = SetBreakpoint { brk       :: Breakpoint
-                  , hitCount  :: Maybe Int
-                  -- ^ Stop after N hits (if @isJust condition@, count down only when @eval condition == True@)
-                  , condition :: Maybe String
-                  -- ^ Stop if condition evalutes to True
-                  , logMessage :: Maybe String
-                  -- ^ Log only if @condition@ (and @hitCondition@ when supported) are @True@.
-                  }
+  = SetBreakpoint Breakpoint BreakOpts
 
   -- | Delete a breakpoint on a given function, or module by line number
   | DelBreakpoint Breakpoint
@@ -158,6 +152,32 @@ data Command
   deriving stock (Generic)
   deriving anyclass (Binary)
 
+-- | The responses sent by `haskell-debugger` to the client
+data Response
+  = DidEval EvalResult
+  | DidSetBreakpoint BreakFound
+  | DidRemoveBreakpoint BreakFound
+  | DidGetBreakpoints (Maybe SourceSpan)
+  | DidClearBreakpoints
+  | DidResume EvalResult
+  | DidExec EvalResult
+  | DidTerminate Bool
+  | GotThreads [DebuggeeThread]
+  | GotStacktrace BackTrace
+  | GotScopes [ScopeInfo]
+  | GotVariables VariableResult
+  | GotExceptionInfo ExceptionInfo
+  | GotGhcSessionInfo GhcSessionInfo
+  | Aborted String
+  | NonFatalError String
+  | Initialised
+  deriving stock (Generic)
+  deriving anyclass (Binary)
+
+--------------------------------------------------------------------------------
+-- Core Datatypes
+--------------------------------------------------------------------------------
+
 -- | The type of stepping to do when resuming a thread.
 data ResumeStep
   = ResumeNoStep     -- ^ No stepping, i.e. just resume/continue the thread.
@@ -167,6 +187,19 @@ data ResumeStep
                      -- returns from the current function
   deriving stock (Generic)
   deriving anyclass (Binary)
+
+-- | Options for setting breakpoints
+data BreakOpts = BreakOpts
+  { breakHitCount :: Maybe Int
+    -- ^ Ignore the first N hits (if @isJust breakCondition@, count only hits
+    -- where the condition is @True@), then stop at every hit.
+  , breakCondition :: Maybe String
+    -- ^ Only stop if this expression evaluates to @True@.
+  , breakLogMessage :: Maybe String
+    -- ^ Rather than stopping, log this message and resume. Expressions in
+    -- braces are interpolated, e.g. @"x = {show x}"@.
+  }
+  deriving (Show, Generic, Binary)
 
 -- | Describes whether to resume all threads besides the specified one.
 -- In the default stop-the-world mode, pause/continue should resume all threads
@@ -200,12 +233,15 @@ data EntryPoint = MainEntry { mainName :: Maybe String } | FunctionEntry { fnNam
 -- | A breakpoint can be set/removed on functions by name, or in modules by
 -- line number. And, globally, for all exceptions, or just uncaught exceptions.
 data Breakpoint
-  = ModuleBreak { path :: AbsFilePath, lineNum :: Int, columnNum :: Maybe Int }
+  = ModuleBreak { path :: AbsFilePath, lineNum :: LineNo, columnNum :: Maybe ColNo }
   | FunctionBreak { function  :: String }
   | OnExceptionsBreak
   | OnUncaughtExceptionsBreak
   deriving stock (Show, Generic)
   deriving anyclass (Binary)
+
+type LineNo = Int
+type ColNo = Int
 
 -- | Information about a scope
 data ScopeInfo = ScopeInfo
@@ -233,6 +269,16 @@ data VarInfo = VarInfo
       --  memory reference using ghc-debug.
       }
   deriving stock (Generic, Show)
+  deriving anyclass (Binary)
+
+-- | Somewhere we stopped at.
+data Break = Break
+      { breakId :: Maybe GHC.InternalBreakpointId
+      -- ^ Did we stop at an exception (@Nothing@) or at a breakpoint (@Just@)?
+      , breakThread :: RemoteThreadId
+      -- ^ In which thread did we hit the breakpoint?
+      }
+  deriving stock (Show, Generic)
   deriving anyclass (Binary)
 
 -- | Result of requesting variables.
@@ -351,32 +397,6 @@ srcLocToSourceSpan prefix srcLoc =
     , endCol = Stack.srcLocEndCol srcLoc
     }
 
---------------------------------------------------------------------------------
--- Responses
---------------------------------------------------------------------------------
-
--- | The responses sent by `haskell-debugger` to the client
-data Response
-  = DidEval EvalResult
-  | DidSetBreakpoint BreakFound
-  | DidRemoveBreakpoint BreakFound
-  | DidGetBreakpoints (Maybe SourceSpan)
-  | DidClearBreakpoints
-  | DidResume EvalResult
-  | DidExec EvalResult
-  | DidTerminate Bool
-  | GotThreads [DebuggeeThread]
-  | GotStacktrace [DbgStackFrame]
-  | GotScopes [ScopeInfo]
-  | GotVariables VariableResult
-  | GotExceptionInfo ExceptionInfo
-  | GotGhcSessionInfo GhcSessionInfo
-  | Aborted String
-  | NonFatalError String
-  | Initialised
-  deriving stock (Generic)
-  deriving anyclass (Binary)
-
 data BreakFound
   = BreakFound
     { changed :: !Bool
@@ -414,24 +434,29 @@ data SourceKind = IsExpr | IsStmt
   deriving anyclass (Binary)
 
 data EvalResult
-  = EvalCompleted { resultVal :: String
-                  , resultType :: String
-                  , resultSourceKind :: Maybe SourceKind
-                  , resultStructureRef :: VariableReference
-                  -- ^ A structured representation of the result of evaluating
-                  -- the expression given as a "virtual" 'VariableReference'
-                  -- that the user can use to refer to the result and inspect
-                  -- interactively and expand it.
-                  }
-  | EvalException { resultVal :: String, resultType :: String }
-  | EvalStopped   { breakId :: Maybe GHC.InternalBreakpointId
-                  -- ^ Did we stop at an exception (@Nothing@) or at a breakpoint (@Just@)?
-                  , breakThread :: RemoteThreadId
-                  -- ^ In which thread did we hit the breakpoint?
-                  }
+  = EvalCompleted Value
+  | EvalException DebuggeeException
+  | EvalStopped   Break
   -- | Evaluation failed for some reason other than completed/completed-with-exception/stopped.
   | EvalAbortedWith String
+  deriving stock (Show, Generic)
+  deriving anyclass (Binary)
+
+data Value = Value
+  { val :: String
+  , type_ :: String
+  , sourceKind :: Maybe SourceKind
+  , structureRef :: VariableReference
+  -- ^ A structured representation of the result of evaluating
+  -- the expression given as a "virtual" 'VariableReference'
+  -- that the user can use to refer to the result and inspect
+  -- interactively and expand it.
+  }
   deriving stock (Generic)
+  deriving anyclass (Binary)
+
+data DebuggeeException = DebuggeeException { val :: String, type_ :: String}
+  deriving stock (Show, Generic)
   deriving anyclass (Binary)
 
 data DebuggeeThread
@@ -471,6 +496,10 @@ data DbgStackFrame
     , args :: Maybe (DbgStackFrameBCOArgs ForeignRef)
     }
   deriving stock (Show)
+
+newtype BackTrace = Backtrace [DbgStackFrame]
+  deriving stock Show
+  deriving newtype Binary
 
 -- | 'args' is not sent over the wire: a 'ForeignRef' only makes sense to the
 -- 'GHC.Interp' that created it, and only the debugger itself looks at it (it
@@ -554,3 +583,6 @@ newtype NoShow a = NoShow a
 
 instance Show (NoShow a) where
   show _ = "<noshow>"
+
+instance Show Value where
+  show v = v.val ++ " :: " ++ v.type_

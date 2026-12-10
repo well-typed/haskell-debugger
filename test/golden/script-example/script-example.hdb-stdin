@@ -3,7 +3,7 @@ let txs = ["+50", "-30", "%5", "+20", "-40", "-50", "+10"]
 let crashes k = do
       r <- runWith (take k txs)
       pure $ case r of
-        ExceptionThrown _ -> True
+        EvalException _ -> True
         _ -> False
 :}
 :{
@@ -25,7 +25,7 @@ let spec b t = case t of
 :}
 :{
 let value e = do
-      Completed (Value v _ _ _) <- print e
+      EvalCompleted (Value v _ _ _) <- print e
       pure (read v)
 :}
 :{
@@ -42,7 +42,7 @@ let hunt = do
         then do
           r <- continue
           case r of
-            Stopped _ -> hunt
+            EvalStopped _ -> hunt
             _ -> outputStrLn ("no divergence, finished with: " ++ show r)
         else outputStrLn ("diverged: " ++ show t ++ " on balance " ++ show b
                           ++ " gives " ++ show got ++ ", the spec says " ++ show (spec b t))

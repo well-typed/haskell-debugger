@@ -44,11 +44,11 @@ handleExecResult :: GHC.ExecResult -> Debugger EvalResult
 handleExecResult = \case
     ExecComplete {execResult} -> do
       case execResult of
-        Left e -> return (EvalException (show e) "SomeException")
-        Right [] -> return (EvalCompleted "" "" Nothing NoVariables) -- Evaluation completed without binding any result.
+        Left e -> return (EvalException (DebuggeeException (show e) "SomeException"))
+        Right [] -> return (EvalCompleted (Value "" "" Nothing NoVariables)) -- Evaluation completed without binding any result.
         Right (n:_ns) -> idToVarInfo n >>= \case
           Just VarInfo{varValue, varType, varRef} -> do
-            return (EvalCompleted varValue varType Nothing varRef)
+            return (EvalCompleted (Value varValue varType Nothing varRef))
           Nothing     -> liftIO $ fail "doEval failed"
     br@ExecBreak {breakPointId = Nothing} -> do
       -- Stopped at an exception
@@ -56,8 +56,8 @@ handleExecResult = \case
       res   <- execBreakResume br
       pushResume res
       rt_id <- getResumeThreadId res
-      return EvalStopped{ breakId = Nothing
-                        , breakThread = rt_id }
+      return (EvalStopped Break{ breakId = Nothing
+                               , breakThread = rt_id })
     br@ExecBreak {breakPointId = Just bid} -> do
 
       res <- execBreakResume br
@@ -65,8 +65,8 @@ handleExecResult = \case
       rt_id <- getResumeThreadId res
 
       let performAction BreakpointStop = do
-                return EvalStopped{ breakId = Just bid
-                                  , breakThread = rt_id }
+                return (EvalStopped Break{ breakId = Just bid
+                                         , breakThread = rt_id })
           performAction (BreakpointLogAndResume logExpr) = do
             let evalFailedMsg e = text $ unlines ["Evaluation of log message expression failed with " ++ e
                   , "Expr: " ++ logExpr
@@ -103,10 +103,10 @@ handleExecResult = \case
     doEval' expr evalFailedMsg rt_id k = do
       doEval handleExecResult (Just (rt_id, 0)) expr >>= \case
         EvalStopped{} -> error "impossible for doEval"
-        EvalCompleted { resultVal, resultType } ->
-          k resultVal resultType
-        EvalException { resultVal } -> do
-          logSDoc Logger.Warning (evalFailedMsg resultVal)
+        EvalCompleted Value{ val, type_ } ->
+          k val type_
+        EvalException DebuggeeException{ val } -> do
+          logSDoc Logger.Warning (evalFailedMsg val)
           resume rt_id
         EvalAbortedWith e -> do
           logSDoc Logger.Warning (evalFailedMsg e)
