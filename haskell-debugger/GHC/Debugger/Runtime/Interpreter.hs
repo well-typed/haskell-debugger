@@ -58,6 +58,7 @@ import Control.Exception
 -- debugger-interpreter functions without 'liftIO' everywhere.
 --------------------------------------------------------------------------------
 
+-- | The threads of the debuggee that are still running or blocked.
 listThreads :: Debugger [ThreadInfo ForeignRef]
 listThreads = do
   interp  <- hscInterp <$> getSession

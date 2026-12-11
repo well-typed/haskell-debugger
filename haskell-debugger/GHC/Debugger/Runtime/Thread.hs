@@ -1,6 +1,5 @@
 {-# LANGUAGE QualifiedDo #-}
 {-# LANGUAGE OverloadedRecordDot #-}
-{-# LANGUAGE OrPatterns #-}
 {-# LANGUAGE RecordWildCards #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE ViewPatterns #-}
@@ -17,13 +16,11 @@ module GHC.Debugger.Runtime.Thread
   , ThreadInfo(..)
   ) where
 
-import Data.Maybe
 import Control.Concurrent
 import Control.Monad
 import Control.Monad.IO.Class
 import Control.Monad.Reader
 import Data.IORef
-import GHC.Conc.Sync
 
 #ifdef GHC_HAS_MULTITHREADED_DBG
 #else
@@ -74,17 +71,24 @@ getRemoteThreadIdFromRemoteContext fctxt = do
 #endif
 
 -- | Call 'listThreads' on the (possibly) remote debuggee process to get the
--- list of threads running on the debuggee. Filter by running threads
+-- list of threads running on the debuggee. The interpreter leaves out the
+-- finished and dead threads.
 -- This may include the debugger threads if using the internal interpreter.
+--
+-- The 'threadMap' is then trimmed to the live threads, so that threads which
+-- died after an earlier call are not kept alive by it. Evaluations in the
+-- interpreter run in new threads, so otherwise the list of threads, and the
+-- cost of this function, grow with every step (#305).
 listAllLiveRemoteThreads :: Debugger [(RemoteThreadId, ThreadInfo ForeignRef)]
 listAllLiveRemoteThreads = do
   threadInfos <- Debuggee.listThreads
-  fmap catMaybes $
-    forM threadInfos $ \ti -> do
-      rti <- getRemoteThreadId ti.threadInfoRef
-      pure $ case ti.threadInfoStatus of
-        (ThreadRunning ; ThreadBlocked{}) -> Just (rti, ti)
-        (ThreadDied    ; ThreadFinished)  -> Nothing
+  live <- forM threadInfos $ \ti -> do
+    rti <- getRemoteThreadId ti.threadInfoRef
+    pure (rti, ti)
+  tmap_ref <- asks threadMap
+  liftIO $ modifyIORef' tmap_ref $
+    restrictThreadMap [ remoteThreadIntRef rti | (rti, _) <- live ]
+  pure live
 
 getRemoteThreadId :: ForeignRef ThreadId -> Debugger RemoteThreadId
 getRemoteThreadId threadIdRef = do
