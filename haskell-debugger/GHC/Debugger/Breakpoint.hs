@@ -43,7 +43,7 @@ import GHC.Debugger.Utils
 import GHC.Debugger.Interface.Messages
 import qualified GHC.Debugger.Data.BreakpointMap as BM
 import Data.Function
-import System.Directory (getCurrentDirectory)
+import System.Directory (canonicalizePath, getCurrentDirectory)
 import GHC.Debugger.Session.Builtin (debuggerRuntimeInternalModName)
 
 --------------------------------------------------------------------------------
@@ -297,7 +297,15 @@ getModuleByPath path = do
   -- get all loaded modules every time as the loaded modules may have changed
   lms <- getAllLoadedModulesWithPaths
 
-  return $ case filter ((== unAbs path) . unAbs . fst) lms of
+  matches <- case filter ((== path) . fst) lms of
+    [] -> do
+      -- The two paths can name the same file in different ways, for example
+      -- with `..` or through a symbolic link (#422). Compare the canonical paths.
+      canonPath <- liftIO $ canonicalize path
+      filterM (\(p, _) -> (== canonPath) <$> liftIO (canonicalize p)) lms
+    xs -> return xs
+
+  return $ case matches of
     [x] -> Right (snd x)
     [] -> Left $ text "No module matched" <+> text (unAbs path) <> text "."
                $$ text "Loaded modules:"
@@ -305,6 +313,10 @@ getModuleByPath path = do
                $$ text "Perhaps you've set a breakpoint on a module that isn't loaded into the session?"
     xs -> Left $ text "Too many modules (" <> ppr (map (GHC.moduleNodeInfoModule . snd) xs) <> text ") matched" <+> text (unAbs path)
               <> text ". Please report a bug at https://github.com/well-typed/haskell-debugger."
+  where
+    -- If the path cannot be made canonical, keep it as it is.
+    canonicalize :: AbsFilePath -> IO FilePath
+    canonicalize (unAbs -> p) = either (\(_ :: IOException) -> p) id <$> try (canonicalizePath p)
 
 -- | Find a 'BreakpointId' index and its span from a module + line + column.
 --
