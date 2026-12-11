@@ -2,6 +2,13 @@ packages: . haskell-debugger-view haskell-debugger-script
 
 allow-newer: ghc-bignum,containers,time,ghc,base,template-haskell
 
+-- runDAPServerWithSocket and withDAPServerSocket are not released yet
+-- (haskell-debugger/dap#43). Drop this when dap has a release with them.
+source-repository-package
+    type: git
+    location: https://github.com/jozanek/dap
+    tag: 10c6f440522eec1ea1abc90cbec0378df8232942
+
 if !os(windows)
     package *
         -- Speeds up a bit
