@@ -12,7 +12,7 @@ instance REPLShow Outcome
 
 outcome :: Script Outcome
 outcome = run >>= \case
-  ExceptionThrown _ -> pure Crashed
+  EvalException _ -> pure Crashed
   _ -> pure Finished
 
 -- | Needs the @REPLShow [a]@ instance from "GHC.Debugger.Script".

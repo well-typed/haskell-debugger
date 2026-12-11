@@ -37,10 +37,10 @@ execute = \case
     Break.clearBreakpoints Nothing
   ClearModBreakpoints fp -> DidClearBreakpoints <$
     Break.clearBreakpoints (Just fp)
-  SetBreakpoint{brk, hitCount, condition, logMessage} -> DidSetBreakpoint <$>
+  SetBreakpoint brk BreakOpts{..} -> DidSetBreakpoint <$>
     Break.setBreakpoint brk
-                  (Break.condBreakEnableStatus hitCount condition)
-                  (maybe BreakpointStop (BreakpointLogAndResume . Break.logMessageExpression) logMessage)
+                  (Break.condBreakEnableStatus breakHitCount breakCondition)
+                  (maybe BreakpointStop (BreakpointLogAndResume . Break.logMessageExpression) breakLogMessage)
   DelBreakpoint bp -> DidRemoveBreakpoint <$>
     Break.setBreakpoint bp BreakpointDisabled BreakpointStop
   GetBreakpointsAt bp -> DidGetBreakpoints <$>
@@ -52,7 +52,7 @@ execute = \case
 
   GetThreads -> GotThreads <$>
     Stopped.getThreads -- should this really be in Stopped?
-  GetStacktrace i -> GotStacktrace <$>
+  GetStacktrace i -> GotStacktrace . Backtrace <$>
     Stopped.getStacktrace i
   GetScopes threadId frameIx -> GotScopes <$>
     Stopped.getScopes threadId frameIx

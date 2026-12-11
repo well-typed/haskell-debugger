@@ -32,9 +32,9 @@ library
     import:           ghc-options
     exposed-modules:
       GHC.Debugger.Script
+      GHC.Debugger.Script.Monad
+      GHC.Debugger.Script.REPL
       GHC.Debugger.Interface.Messages
-    -- other-modules:
-    -- other-extensions:
     build-depends:    base ^>=4.22.0.0,
                       ghc,
                       ghc-heap,
@@ -47,5 +47,7 @@ library
                       text,
                       binary,
                       bytestring,
+                      transformers,
+                      mtl,
     hs-source-dirs:   src
     default-language: GHC2024

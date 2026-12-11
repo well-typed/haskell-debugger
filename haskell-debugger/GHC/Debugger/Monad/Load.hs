@@ -90,7 +90,9 @@ loadInternal l buildWays = do
     modsToLoad =
       [(debuggerRuntimeInternalModName,debuggerRuntimeInternalContents)]
 
--- | Throws exception when module fails to load.
+-- | Load GHC.Debugger.Script into an in-memory unit.
+--
+-- Throws exception when module fails to load.
 loadScript
   :: LogAction IO DebuggerLog
   -> Ways
