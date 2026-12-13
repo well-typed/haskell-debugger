@@ -40,12 +40,13 @@ commandEvaluate = do
   EvaluateArguments {evaluateArgumentsFrameId=mdapFrameId, ..} <- getArguments
   sfMap <- stackFrameMap <$> getDebugSession
 
-  DidEval er <-
-    case mdapFrameId >>= (`IM.lookup` sfMap) of
-      Just (StackFrameIx tid frameId) -> do
-        sendSync (DoEval (Just (tid, frameId)) (T.unpack evaluateArgumentsExpression))
-      Nothing -> do
-        sendSync (DoEval Nothing (T.unpack evaluateArgumentsExpression))
+  frame <- case mdapFrameId of
+    Nothing -> pure Nothing
+    Just dapFrameId -> case IM.lookup dapFrameId sfMap of
+      Just (StackFrameIx tid frameId) -> pure (Just (tid, frameId))
+      Nothing -> sendError (ErrorMessage (T.pack $ "Could not find stack frame for id " ++ show dapFrameId)) Nothing
+
+  DidEval er <- sendSync (DoEval frame (T.unpack evaluateArgumentsExpression))
 
   let simpleEvalResp res ty = EvaluateResponse
         { evaluateResponseResult             = res

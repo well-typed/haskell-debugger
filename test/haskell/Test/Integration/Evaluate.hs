@@ -5,8 +5,10 @@
 module Test.Integration.Evaluate (evaluateTests) where
 
 import Control.Monad.IO.Class (liftIO)
+import Data.Aeson (Value)
 import Data.List (isInfixOf, sort)
 import Test.DAP
+import Test.DAP.Messages.Parser (Response (..))
 import Test.Tasty
 import Test.Tasty.HUnit
 #ifdef mingw32_HOST_OS
@@ -43,6 +45,8 @@ evaluateTests =
       ]
     , testGroup "global eval"
       [ testCase "evaluate after resume" evaluateAfterResume
+      , testCase "evaluate with a frame id from an earlier stop fails (issue #427)"
+          evaluateStaleFrameId
       ]
     ]
 
@@ -63,6 +67,39 @@ evaluateAfterResume = do
       assertEqualResult res1 "\"foo\""
 
       disconnect
+
+-- | Frame ids are only valid until the program resumes. An evaluate request
+-- with a frame id from an earlier stop must fail, rather than silently
+-- evaluate in the global scope.
+evaluateStaleFrameId :: IO ()
+evaluateStaleFrameId = do
+  withTestDAPServer "test/integration/T370" [] $ \test_dir server ->
+    withTestDAPServerClientWith False expectUnknownFrameId server $ do
+      let cfg = mkLaunchConfig test_dir "T370b.hs"
+      hitBreakpointIn cfg "T370b.hs" 6
+      fr:_ <- stackTrace =<< getCurrentActiveThread
+
+      continueThread =<< getCurrentActiveThread
+      assertStoppedLocation DAP.StoppedEventReasonBreakpoint 6
+
+      Response{responseSuccess} <- sync $ evaluateRequest @_ @Value $
+        EvaluateArguments
+          { DAP.evaluateArgumentsExpression = "x"
+          , DAP.evaluateArgumentsFrameId = Just (stackFrameId fr)
+          , DAP.evaluateArgumentsContext = Nothing
+          , DAP.evaluateArgumentsFormat = Nothing
+          }
+      liftIO $ assertBool "evaluate with a stale frame id should fail" (not responseSuccess)
+
+      -- The frame of the current stop still works.
+      res <- evaluateAtBreak "x"
+      assertEqualResult res "\"foo\""
+
+      disconnect
+  where
+    expectUnknownFrameId msg val = do
+      assertBool ("unexpected error message: " ++ msg) ("Could not find stack frame" `isInfixOf` msg)
+      pure (Just val)
 
 evaluateMultiThreaded :: Assertion
 evaluateMultiThreaded =
