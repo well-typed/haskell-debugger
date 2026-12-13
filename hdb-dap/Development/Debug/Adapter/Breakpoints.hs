@@ -52,6 +52,8 @@ commandSetBreakpoints = do
 
   -- Clear existing module breakpoints
   DidClearBreakpoints <- sendSync (ClearModBreakpoints filePath)
+  let group = FileBreakpoints (unAbs filePath)
+  forgetBreakpoints group
 
   -- Set requested ones
   breaks <- forM breaks_wanted $ \bp -> do
@@ -68,6 +70,7 @@ commandSetBreakpoints = do
           }
     registerBreakFound bf
 
+  rememberBreakpoints group (concat breaks)
   sendSetBreakpointsResponse (concat breaks)
 
 -- | Execute adaptor command set function breakpoints
@@ -79,6 +82,7 @@ commandSetFunctionBreakpoints = do
 
   -- Clear existing function breakpoints
   DidClearBreakpoints <- sendSync ClearFunctionBreakpoints
+  forgetBreakpoints FunctionBreakpoints
 
   -- Set requested ones
   breaks <- forM breaks_wanted $ \bp -> do
@@ -92,6 +96,7 @@ commandSetFunctionBreakpoints = do
           }
     registerBreakFound bf
 
+  rememberBreakpoints FunctionBreakpoints (concat breaks)
   sendSetFunctionBreakpointsResponse (concat breaks)
 
 -- | Execute adaptor command set exception breakpoints
@@ -146,6 +151,23 @@ registerBreakFound b =
         , DAP.breakpointEndColumn = Just ss.endCol
         , DAP.breakpointId = Just bid
         }) bids
+
+-- | Remove the DAP breakpoint ids that the last request for this group
+-- registered from 'breakpointMap'. Call it after the debugger has cleared
+-- the breakpoints of the group, so that a stop never reports the id of a
+-- removed breakpoint.
+forgetBreakpoints :: BreakpointGroup -> DebugAdaptor ()
+forgetBreakpoints group = updateDebugSession $ \das@DAS{..} ->
+  let old = Map.findWithDefault mempty group breakpointGroups
+   in das { breakpointMap = Map.filter (not . IS.null) (Map.map (`IS.difference` old) breakpointMap)
+          , breakpointGroups = Map.delete group breakpointGroups
+          }
+
+-- | Remember the DAP breakpoint ids that a request for this group
+-- registered (see 'forgetBreakpoints').
+rememberBreakpoints :: BreakpointGroup -> [DAP.Breakpoint] -> DebugAdaptor ()
+rememberBreakpoints group bps = updateDebugSession $ \das@DAS{..} ->
+  das { breakpointGroups = Map.insert group (IS.fromList (mapMaybe DAP.breakpointId bps)) breakpointGroups }
 
 -- | Adds new BreakpointId to the debug adapter mapping
 registerNewBreakpoint :: GHC.InternalBreakpointId -> DebugAdaptor BreakpointId
