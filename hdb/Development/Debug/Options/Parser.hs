@@ -75,7 +75,7 @@ cliParser = HdbCLI
 
           However, if the debuggee reads from stdin and `hdb` is invoked
           reading from a file or pipe (e.g. `hdb Main.hs < instructions`), then
-          the debuggee output must be given separately using this flag (and
+          the debuggee input must be given separately using this flag (and
           `instructions` should only contain debugger commands).
 
           Otherwise, the debuggee and debugger will race to read from the file
