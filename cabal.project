@@ -1,4 +1,5 @@
 packages: . haskell-debugger-view haskell-debugger-script
+optional-packages: vendor/*/*.cabal
 
 allow-newer: ghc-bignum,containers,time,ghc,base,template-haskell
 
