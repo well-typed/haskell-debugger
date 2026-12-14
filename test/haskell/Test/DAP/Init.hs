@@ -11,9 +11,10 @@ module Test.DAP.Init where
 import Data.Maybe
 import           Control.Exception hiding (handle)
 import           Network.Run.TCP
-import           Network.Socket             (Family(AF_INET), SockAddr(SockAddrInet, SockAddrInet6), SocketOption(ReuseAddr), SocketType(Stream), bind, close, defaultProtocol, getSocketName, setSocketOption, socket, socketToHandle, tupleToHostAddress)
+import           Network.Socket             (socketToHandle)
 import           System.IO
-import           Control.Retry
+import           Control.Concurrent         (threadDelay)
+import qualified Data.ByteString.Char8      as BS8
 import           Data.IORef
 import System.Environment (lookupEnv)
 import System.FilePath ((</>), (<.>))
@@ -28,15 +29,12 @@ import Control.Monad
 import Data.Aeson.Types
 import Test.Tasty.HUnit (assertFailure, HUnitFailure (..))
 import DAP.Server (readPayload)
-import qualified Control.Monad.Catch
 import Test.Utils (withHermeticDir)
 import DAP.Types (OutputEvent (..), StoppedEvent (..))
 import Test.DAP.Messages.Parser
 import DAP.Log (LogAction(..))
 import qualified Data.Text as T
 import qualified Data.Text.IO as T
-import System.IO.Error (ioeGetLocation)
-import Data.List (isPrefixOf)
 import Control.Exception.Annotation
 import Control.Exception.Context
 
@@ -52,12 +50,14 @@ data TestDAPServer = TestDAPServer
   , testDAPServerPaths :: (String,String)
   }
 
--- | Launch an @hdb server@ for tests on a random local port and capture stdout.
+-- | Launch an @hdb server@ for tests and capture stdout. The server binds
+--   port 0, so the OS chooses a free port, and we read that port from the
+--   server output (see 'waitForServerPort').
 --   Prefer withTestDAPServer because it will terminate the process at the end.
 startTestDAPServer :: FilePath -> [String] -> IO TestDAPServer
 startTestDAPServer testDir flags = do
-  testPort <- getAvailablePort
-  let nameTemplate= testDir </> ("server_port_" ++ show testPort)
+  let nameTemplate = testDir </> "server"
+  let serverPaths = (nameTemplate <.> "out", nameTemplate <.> "err")
   let openHandle ext = do
         h <- openFile (nameTemplate <.> ext) WriteMode
         hSetBuffering h LineBuffering
@@ -65,7 +65,7 @@ startTestDAPServer testDir flags = do
   hout <- openHandle "out"
   herr <- openHandle "err"
   (Just hin, Nothing, Nothing, p)
-    <- P.createProcess (P.proc "hdb" $ ["server"] ++ flags ++ ["--port", show testPort])
+    <- P.createProcess (P.proc "hdb" $ ["server"] ++ flags ++ ["--port", "0"])
         { P.cwd = Just testDir
         , P.std_out = P.UseHandle hout
         , P.std_err = P.UseHandle herr
@@ -74,6 +74,9 @@ startTestDAPServer testDir flags = do
 
   pid <- fromMaybe 0 <$> P.getPid p
   writeFile (nameTemplate <.> "pid") (show pid)
+
+  testPort <- waitForServerPort p serverPaths
+    `onException` P.cleanupProcess (Just hin, Just hout, Just herr, p)
 
   let flushServerOutput = unlines
         [ ""
@@ -88,7 +91,7 @@ startTestDAPServer testDir flags = do
     , testDAPServerOutput = flushServerOutput
     , testDAPServerCleanup = do
         P.cleanupProcess (Just hin, Just hout, Just herr, p)
-    , testDAPServerPaths = (nameTemplate <.> "out", nameTemplate <.> "err")
+    , testDAPServerPaths = serverPaths
     , testDAPServerTestDir = testDir
     }
 
@@ -101,17 +104,31 @@ withTestDAPServer dir flags check' = do
       testDAPServerCleanup
       (check' test_dir)
 
-getAvailablePort :: IO Int
-getAvailablePort =
-  bracket open close $ \sock -> do
-    setSocketOption sock ReuseAddr 1
-    bind sock (SockAddrInet 0 (tupleToHostAddress (0, 0, 0, 0)))
-    getSocketName sock >>= \case
-      SockAddrInet port _ -> pure (fromIntegral port)
-      SockAddrInet6 port _ _ _ -> pure (fromIntegral port)
-      addr -> error $ "getAvailablePort: unexpected socket address " ++ show addr
+-- | Wait until the server prints the port it listens on, and return the port.
+--   @hdb server@ prints the line after its socket listens (see @hdb/Main.hs@),
+--   so a client can connect at once. Fail if the server exits first, or if it
+--   does not print the line in 30 seconds.
+waitForServerPort :: P.ProcessHandle -> (FilePath, FilePath) -> IO Int
+waitForServerPort p (outFile, errFile) = go (600 :: Int)
   where
-    open = socket AF_INET Stream defaultProtocol
+    seeFiles = " See " ++ outFile ++ " and " ++ errFile
+    go 0 = assertFailure $
+      "hdb server did not print its port in 30 seconds." ++ seeFiles
+    go n = do
+      out <- BS8.readFile outFile
+      -- Drop the last line if it has no newline yet: the server may still be
+      -- writing it, and half a port number is a wrong port number.
+      let completeLines = BS8.lines (BS8.dropWhileEnd (/= '\n') out)
+      case mapMaybe parsePort completeLines of
+        port : _ -> pure port
+        [] -> P.getProcessExitCode p >>= \case
+          Just code -> assertFailure $
+            "hdb server exited (" ++ show code ++ ") before it printed its port." ++ seeFiles
+          Nothing -> threadDelay 50_000 >> go (n - 1)
+
+    parsePort line = do
+      rest <- BS8.stripPrefix "DAP server listening on port " line
+      fst <$> BS8.readInt rest
 
 --------------------------------------------------------------------------------
 -- * Launch the client connecting to the server (the test driver)
@@ -129,8 +146,8 @@ instance ExceptionAnnotation ServerMessages where
   displayExceptionAnnotation ServerMessages{..} =
     unlines $ [server_output, server_err]
 
---- | Connect a test client to a running 'TestDAPServer', with retry semantics
---- and server log flushing on failure.
+--- | Connect a test client to a running 'TestDAPServer', with server log
+--- flushing on failure.
 withTestDAPServerClientWith :: Bool {-^ Announce support for runInTerminal? -} -> (String -> Value -> IO (Maybe Value))
                             -> TestDAPServer -> TestDAP a -> IO a
 withTestDAPServerClientWith clientSupportsRunInTerminal clientHandleNoSuccess server continue = addServerOutput runClient
@@ -180,19 +197,16 @@ withTestDAPServerClientWith clientSupportsRunInTerminal clientHandleNoSuccess se
           runTestDAP continue ctx
 
 -- | Spawns a new mock client that connects to the mock server.
-withNewClient :: forall a. Int -- ^ Port
+--   No retry is needed: the server listens before it prints its port (see
+--   'waitForServerPort').
+withNewClient :: Int -- ^ Port
               -> (Handle -> IO a)
               -> IO a
-withNewClient port continue = do
-  recovering (constantDelay 50000 <> limitRetries 50) retry_handlers $ \_ ->
-    runTCPClient "127.0.0.1" (show port) $ \sock -> do
-      h <- socketToHandle sock ReadWriteMode
-      hSetNewlineMode h NewlineMode { inputNL = CRLF, outputNL = CRLF }
-      continue h `finally` hClose h
-  where
-    retry_handlers =
-      skipAsyncExceptions ++
-      [const $ Control.Monad.Catch.Handler $ \ (e :: IOException) -> return $ "Network.Socket.connect" `isPrefixOf` ioeGetLocation e ]
+withNewClient port continue =
+  runTCPClient "127.0.0.1" (show port) $ \sock -> do
+    h <- socketToHandle sock ReadWriteMode
+    hSetNewlineMode h NewlineMode { inputNL = CRLF, outputNL = CRLF }
+    continue h `finally` hClose h
 
 --------------------------------------------------------------------------------
 -- ** Handle server responses, events, and reverse requests

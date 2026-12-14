@@ -94,9 +94,16 @@ main = handleSigTermTopLevel $ do
         hSetBuffering realStdout LineBuffering
         l <- contramap DAPLog <$> mainLogger hdbOpts.verbosity realStdout
         let ld = contramap (DAPStdoutForwardingLog . flip WithSeverity Debug) l
-        pure . (ld,) $ runDAPServerWithLogger (contramap DAPLibraryLog l) config
-          (respondWithErrorOnException . talk l scope servConf internalInterpreter)
-          (ack l )
+        pure . (ld,) $ withDAPServerSocket config $ \sock -> do
+          -- The socket listens already, so a client can connect as soon as it
+          -- reads this line. With @--port 0@ this line is the only way to
+          -- learn the port. Print it at every verbosity. The tests read this
+          -- line (see waitForServerPort in test/haskell/Test/DAP/Init.hs).
+          boundPort <- socketPort sock
+          hPutStrLn realStdout ("DAP server listening on port " ++ show boundPort)
+          runDAPServerWithSocket (contramap DAPLibraryLog l) config sock
+            (respondWithErrorOnException . talk l scope servConf internalInterpreter)
+            (ack l )
     HdbCLI{..} -> do
         setBacktraceMechanismState IPEBacktrace (not disableIpeBacktraces)
 

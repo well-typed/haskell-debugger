@@ -27,7 +27,7 @@ serverParser = HdbDAPServer
       ( long "port"
      <> short 'p'
      <> metavar "PORT"
-     <> help "DAP server port" )
+     <> help "DAP server port. Use 0 to let the OS choose a free port. hdb prints the port in the line \"DAP server listening on port PORT\"." )
   <*> verbosityParser Debug
   <*> internalInterpreterParser
   <*> disableIpeBacktracesParser
