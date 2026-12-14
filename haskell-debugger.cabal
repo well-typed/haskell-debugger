@@ -238,7 +238,7 @@ library dap-server
     default-extensions: CPP
     build-depends:
         base, ghc, ghci,
-        exceptions, aeson, bytestring,
+        exceptions, aeson, binary, bytestring,
         containers, filepath,
         process, mtl,
         unordered-containers >= 0.2.19 && < 0.3,
@@ -279,7 +279,7 @@ executable hdb
     autogen-modules:  Paths_haskell_debugger
     build-depends:
         base, ghc, ghci,
-        exceptions, aeson, bytestring,
+        exceptions, aeson, binary, bytestring,
         containers, filepath,
         process, mtl,
         template-haskell,

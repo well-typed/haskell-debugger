@@ -1,10 +1,10 @@
+{-# LANGUAGE GADTs #-}
 module GHC.Debugger.Backend where
 
 import Colog.Core as Logger
 import qualified GHC.Debugger as Debugger
 import qualified GHC.Debugger.Monad as Debugger
-import qualified GHC.Debugger.Interface.Messages as D (Command, Response)
-import GHC.Debugger.Interface.Messages hiding (Command, Response)
+import GHC.Debugger.Interface.Messages
 import GHC
 import GHC.Debugger.Debuggee as Debugger
 
@@ -17,22 +17,25 @@ import Control.Monad.Catch qualified as MC
 import Data.Function
 
 
+-- | A command paired with where to write its result
+data Request where
+  Request :: Command a -> MVar (Either DebuggerFailure a) -> Request
+
 -- | The main debugger thread launches a GHC.Debugger session.
 --
 -- Then, forever:
---  1. Reads commands from the given 'D.Command' 'MVar'
+--  1. Reads requests from the given 'MVar'
 --  2. Executes the command with `execute`
---  3. Writes responses to the given 'D.Response' 'MVar'
+--  3. Writes the result to the request's reply 'MVar'
 --
 -- Concurrently, it reads from the process's stderr forever and outputs it through OutputEvents.
 --
 debuggerThread :: LogAction IO Debugger.DebuggerLog
                -> Debugger.DebugRunner Ghc ()
                -> Debugger.RunDebuggerSettings -- ^ Settings for running the debugger
-               -> MVar D.Command  -- ^ Read commands
-               -> MVar D.Response -- ^ Write reponses
+               -> MVar Request -- ^ Read requests
                -> IO ()
-debuggerThread l debugRunner runConf requests replies = do
+debuggerThread l debugRunner runConf requests = do
   liftIO $ do
     tid <- myThreadId
     labelThread tid "Main Debugger Thread (before runDebugger)"
@@ -41,23 +44,23 @@ debuggerThread l debugRunner runConf requests replies = do
       tid <- myThreadId
       labelThread tid "Main Debugger Thread"
     let loop = do
-          req <- takeMVar requests & liftIO
+          Request req reply <- takeMVar requests & liftIO
           -- TODO: remove once interpCmd stops calling `uninterruptibleMask`
           -- while waiting for a reply.
           resp <- Debugger.interruptible $ MC.try (Debugger.execute req)
           case resp of
             Right x -> do
-              liftIO (putMVar replies x)
+              liftIO (putMVar reply (Right x))
               loop
             Left e | Just (Debugger.NonFatalException {Debugger.userMessage = userm,
                             Debugger.debugMessage = dbgm}) <- fromException e  -> do
               Debugger.logSDoc Logger.Error (text userm)
               Debugger.logSDoc Logger.Debug (text dbgm)
-              liftIO $ putMVar replies (NonFatalError userm)
+              liftIO $ putMVar reply (Left (NonFatalError userm))
               loop
             Left e ->
               -- don't loop in this case! just exit.
-              liftIO $ putMVar replies (Aborted ("Aborted debugger thread: " ++ displayExceptionWithInfo e))
+              liftIO $ putMVar reply (Left (Aborted ("Aborted debugger thread: " ++ displayExceptionWithInfo e)))
     loop
 
 debuggerThreadBackend :: LogAction IO Debugger.DebuggerLog
@@ -65,7 +68,9 @@ debuggerThreadBackend :: LogAction IO Debugger.DebuggerLog
                -> Debugger.RunDebuggerSettings -- ^ Settings for running the debugger
                -> IO (DbgBackend,IO ())
 debuggerThreadBackend l runner settings = do
-  cmd <- newEmptyMVar
-  res <- newEmptyMVar
-  let backend = DbgBackend { syncRequests = putMVar cmd, syncResponses = takeMVar res }
-  pure (backend, debuggerThread l runner settings cmd res)
+  requests <- newEmptyMVar
+  let backend = DbgBackend $ \cmd -> do
+        reply <- newEmptyMVar
+        putMVar requests (Request cmd reply)
+        pure (takeMVar reply)
+  pure (backend, debuggerThread l runner settings requests)

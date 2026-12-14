@@ -14,7 +14,6 @@ import qualified Data.Text as T
 import Control.Monad.IO.Class
 import Control.Monad.Reader
 
-import GHC.Debugger.Interface.Messages as D
 import Data.Text
 import Control.Exception
 import Data.IORef
@@ -65,20 +64,21 @@ data ScriptEvalEnv = SEE
 
 --------------------------------------------------------------------------------
 
-type InitScriptEvalEnv = ((BS.ByteString -> IO (), IO BS.ByteString),(BS.ByteString -> IO ()),BS.ByteString,BS.ByteString -> IO BS.ByteString)
+type InitScriptEvalEnv = (BS.ByteString -> IO (IO BS.ByteString),(BS.ByteString -> IO ()),BS.ByteString,BS.ByteString -> IO BS.ByteString)
 
 mkInitScriptEvalEnv :: DbgBackend -> (ScriptMsg -> IO ()) -> DebugExecutionArgs -> (FilePath -> IO (Maybe String)) -> InitScriptEvalEnv
-mkInitScriptEvalEnv DbgBackend{..} outpt args loadMod = ((syncRequests . decode , fmap encode syncResponses), outpt . decode, encode args, fmap encode . loadMod . decode)
+mkInitScriptEvalEnv DbgBackend{sendCommand} outpt args loadMod = (sendCmd, outpt . decode, encode args, fmap encode . loadMod . decode)
+  where
+    sendCmd bs = case decode bs of
+      SomeCommand cmd -> fmap encode <$> sendCommand cmd
 
 initScriptEvalEnv :: InitScriptEvalEnv -> IO ScriptEvalEnv
-initScriptEvalEnv ((sendCmd,recvReq),outpt,dbgExecArgs,loadMod) = do
+initScriptEvalEnv (sendCmd,outpt,dbgExecArgs,loadMod) = do
   currentStop <- newIORef NotStopped
   let _output = outpt . encode
   let debugExecutionArgs = decode dbgExecArgs
-  let syncRequests = sendCmd . encode
-  let syncResponses = decode <$> recvReq
   let loadModule = fmap decode . loadMod . encode
-  let dbgBackend = DbgBackend{..}
+  let dbgBackend = DbgBackend $ \cmd -> fmap decode <$> sendCmd (encode (SomeCommand cmd))
   pure SEE{..}
 
 --------------------------------------------------------------------------------
@@ -109,28 +109,24 @@ output msg = do
 reportError :: ErrorMessage -> Script ()
 reportError = output . ErrorMessage
 
--- | Synchronously send a command to the debugger and await a response
-sendSync :: D.Command -> Script Response
-sendSync cmd = do
-  SEE{dbgBackend = DbgBackend{..}} <- ask
-  liftIO $ syncRequests cmd
-  liftIO syncResponses >>= handleErrors
+-- | Synchronously send a command to the debugger and await its result
+sendSync :: Binary a => Command a -> Script a
+sendSync cmd = sendInterleaved cmd (pure ())
 
 -- | Sends a command to the debugger, then runs the given action, and only after
 -- running the action it waits for the result of the debugger
-sendInterleaved :: D.Command -> Script () -> Script Response
+sendInterleaved :: Binary a => Command a -> Script () -> Script a
 sendInterleaved cmd action = do
-  SEE{dbgBackend = DbgBackend{..}} <- ask
-  liftIO $ syncRequests cmd
-  () <- action
-  liftIO syncResponses >>= handleErrors
+  SEE{dbgBackend = DbgBackend{sendCommand}} <- ask
+  wait <- liftIO $ sendCommand cmd
+  action
+  liftIO wait >>= either handleFailure pure
 
-handleErrors :: Response -> Script Response
-handleErrors (NonFatalError e) =
-  liftIO $ throw (NonFatalDebuggerError e)
-handleErrors (Aborted e) =
-  liftIO $ throw (AbortedDebugSession (T.pack e))
-handleErrors r = return r
+handleFailure :: DebuggerFailure -> Script a
+handleFailure (NonFatalError e) =
+  liftIO $ throwIO (NonFatalDebuggerError e)
+handleFailure (Aborted e) =
+  liftIO $ throwIO (AbortedDebugSession (T.pack e))
 
 getCurrentStackPos :: Script (RemoteThreadId,Int)
 getCurrentStackPos = maybe (liftIO $ throwIO NotStoppedError) pure =<< getCurrentStackPos'

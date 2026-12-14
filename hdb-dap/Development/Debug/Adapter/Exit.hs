@@ -25,7 +25,7 @@ module Development.Debug.Adapter.Exit where
 import DAP
 import Development.Debug.Adapter
 import Development.Debug.Adapter.Interface (sendSync)
-import GHC.Debugger.Interface.Messages (Command(TerminateDebuggee), Response (DidTerminate))
+import GHC.Debugger.Interface.Messages (Command(TerminateDebuggee))
 import Control.Monad (when)
 import Control.Monad.Catch
 
@@ -34,7 +34,7 @@ import Control.Monad.Catch
 -- Terminate the *debuggee* gracefully
 commandTerminate :: DebugAdaptor ()
 commandTerminate = do
-  DidTerminate b <- sendSync TerminateDebuggee
+  b <- sendSync TerminateDebuggee
   when b $ do
     safeDestroyDebugSession
     sendTerminatedEvent (TerminatedEvent False) -- we're done debugging now!

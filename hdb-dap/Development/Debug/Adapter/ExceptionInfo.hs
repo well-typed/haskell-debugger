@@ -16,7 +16,7 @@ commandExceptionInfo :: DebugAdaptor ()
 commandExceptionInfo = do
   ExceptionInfoArguments{..} <- getArguments
   let remoteThread = D.RemoteThreadId exceptionInfoArgumentsThreadId
-  D.GotExceptionInfo info <- sendSync (D.GetExceptionInfo remoteThread)
+  info <- sendSync (D.GetExceptionInfo remoteThread)
   sendExceptionInfoResponse (toDAPExceptionInfo info)
 
 -- | Convert the debugger's 'ExceptionInfo' into a DAP 'ExceptionInfoResponse'.

@@ -15,6 +15,7 @@ import GHC.Conc ( labelThread )
 #endif
 import Control.Exception (displayException, displayExceptionWithInfo, toException, ExceptionWithContext (..))
 import Unsafe.Coerce (unsafeCoerce)
+import Data.Binary (Binary)
 
 import Colog.Core
 import qualified Colog.Core as Logger
@@ -124,7 +125,7 @@ initScriptRuntime logger sup conf runConf debugExecutionArgs = do
      let debugRec = contramap (IDebuggerLog . demoteIgnoredBreakpoint) logger
      (backend, backendAct) <- debuggerThreadBackend debugRec debugRunner runConf
      backendThread <- spawn sup Propagate backendAct
-     GotGhcSessionInfo ghcs <- sendSync backend GetGhcSessionInfo
+     ghcs <- sendSync backend GetGhcSessionInfo
      (sendScriptCommand, scriptEvalAct) <-
        scriptEvalThread (contramap IScriptLog logger) runConf debugExecutionArgs
          ghcs backend ghcInvocation{gi_args = []}
@@ -255,7 +256,9 @@ demoteIgnoredBreakpoint = \case
     -> DebuggerSessionLog Logger.Debug (T.pack msg)
   l -> l
 
-sendSync :: DbgBackend -> D.Command -> IO Response
-sendSync DbgBackend{..} cmd = do
-  syncRequests cmd
-  syncResponses
+sendSync :: Binary a => DbgBackend -> D.Command a -> IO a
+sendSync DbgBackend{sendCommand} cmd =
+  join (sendCommand cmd) >>= either (exitWithMsg . showFailure) pure
+  where
+    showFailure (NonFatalError e) = e
+    showFailure (Aborted e) = e

@@ -12,7 +12,7 @@ import qualified GHC
 
 import DAP
 
-import GHC.Debugger.Interface.Messages hiding (Command, Response)
+import GHC.Debugger.Interface.Messages hiding (Command)
 
 import Development.Debug.Adapter
 import Development.Debug.Adapter.Interface
@@ -23,7 +23,7 @@ commandBreakpointLocations = do
   BreakpointLocationsArguments{..} <- getArguments
   filePath <- fileFromSourcePath breakpointLocationsArgumentsSource
 
-  DidGetBreakpoints mspan <-
+  mspan <-
     sendSync $ GetBreakpointsAt
       ModuleBreak { path      = filePath
                   , lineNum   = breakpointLocationsArgumentsLine
@@ -51,11 +51,11 @@ commandSetBreakpoints = do
   let breaks_wanted = fromMaybe [] setBreakpointsArgumentsBreakpoints
 
   -- Clear existing module breakpoints
-  DidClearBreakpoints <- sendSync (ClearModBreakpoints filePath)
+  sendSync (ClearModBreakpoints filePath)
 
   -- Set requested ones
   breaks <- forM breaks_wanted $ \bp -> do
-    DidSetBreakpoint bf <-
+    bf <-
       sendSync $ SetBreakpoint
         ModuleBreak { path      = filePath
                     , lineNum   = DAP.sourceBreakpointLine bp
@@ -78,11 +78,11 @@ commandSetFunctionBreakpoints = do
     breaks_wanted = setFunctionBreakpointsArgumentsBreakpoints
 
   -- Clear existing function breakpoints
-  DidClearBreakpoints <- sendSync ClearFunctionBreakpoints
+  sendSync ClearFunctionBreakpoints
 
   -- Set requested ones
   breaks <- forM breaks_wanted $ \bp -> do
-    DidSetBreakpoint bf <-
+    bf <-
       sendSync $ SetBreakpoint
         FunctionBreak { function  = T.unpack $ DAP.functionBreakpointName bp }
         BreakOpts
@@ -100,19 +100,17 @@ commandSetExceptionBreakpoints = do
   SetExceptionBreakpointsArguments{..} <- getArguments
 
   -- Clear old exception breakpoints
-  DidRemoveBreakpoint _ <- sendSync (DelBreakpoint OnExceptionsBreak)
-  DidRemoveBreakpoint _ <- sendSync (DelBreakpoint OnUncaughtExceptionsBreak)
+  _ <- sendSync (DelBreakpoint OnExceptionsBreak)
+  _ <- sendSync (DelBreakpoint OnUncaughtExceptionsBreak)
 
   let breakOnExceptions = BREAK_ON_EXCEPTION `elem` setExceptionBreakpointsArgumentsFilters
   let breakOnError      = BREAK_ON_ERROR `elem` setExceptionBreakpointsArgumentsFilters
 
-  when breakOnExceptions $ do
-    DidSetBreakpoint _ <- sendSync (SetBreakpoint OnExceptionsBreak (BreakOpts Nothing Nothing Nothing))
-    pure ()
+  when breakOnExceptions $
+    void $ sendSync (SetBreakpoint OnExceptionsBreak (BreakOpts Nothing Nothing Nothing))
 
-  when breakOnError $ do
-    DidSetBreakpoint _ <- sendSync (SetBreakpoint OnUncaughtExceptionsBreak (BreakOpts Nothing Nothing Nothing))
-    pure ()
+  when breakOnError $
+    void $ sendSync (SetBreakpoint OnUncaughtExceptionsBreak (BreakOpts Nothing Nothing Nothing))
 
   sendSetExceptionBreakpointsResponse
     [ defaultBreakpoint | True <- [breakOnError, breakOnExceptions] ]

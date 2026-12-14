@@ -5,7 +5,9 @@
              OverloadedStrings,
              DuplicateRecordFields,
              OverloadedRecordDot,
-             TypeApplications
+             TypeApplications,
+             GADTs,
+             RankNTypes
              #-}
 {-# LANGUAGE DerivingStrategies #-}
 {-# LANGUAGE DeriveAnyClass #-}
@@ -17,7 +19,7 @@ import qualified GHC
 import qualified GHC.Utils.Outputable as GHC
 import GHCi.RemoteTypes (ForeignRef, RemoteRef)
 
-import Data.Binary (Binary(..))
+import Data.Binary (Binary(..), getWord8, putWord8)
 import qualified GHC.Stack as Stack
 import System.FilePath (isAbsolute, joinDrive, joinPath, normalise, splitDirectories, splitDrive, (</>))
 import Control.Exception (assert)
@@ -74,61 +76,61 @@ MkAbsFilePath fp /> fp' = mkAbsolute $ fp </> fp'
 -- Debugger (backend)
 --------------------------------------------------------------------------------
 
--- | Interface to Debugger backend
---   TODO: change to allow async req/resp.
-data DbgBackend = DbgBackend
-  { syncRequests       :: Command -> IO ()
-  , syncResponses      :: IO Response
+-- | Interface to Debugger backend.
+--
+-- 'sendCommand' sends a command and returns an action which waits for its result.
+newtype DbgBackend = DbgBackend
+  { sendCommand :: forall a. Binary a => Command a -> IO (IO (Either DebuggerFailure a))
   }
 
 --------------------------------------------------------------------------------
 -- Messages
 --------------------------------------------------------------------------------
 
--- | The commands sent to the debugger
-data Command
+-- | The commands sent to the debugger, indexed by the type of their result
+data Command a where
 
   -- | Set a breakpoint on a given function, or module by line number
-  = SetBreakpoint Breakpoint BreakOpts
+  SetBreakpoint :: Breakpoint -> BreakOpts -> Command BreakFound
 
   -- | Delete a breakpoint on a given function, or module by line number
-  | DelBreakpoint Breakpoint
+  DelBreakpoint :: Breakpoint -> Command BreakFound
 
   -- | Find the valid breakpoints locations for the given module Breakpoint
-  | GetBreakpointsAt Breakpoint
+  GetBreakpointsAt :: Breakpoint -> Command (Maybe SourceSpan)
 
   -- | Clear all breakpoints in the specified file.
   -- This is useful because DAP's `setBreakpoints` re-sets all breakpoints from zero for a source rather than incrementally.
-  | ClearModBreakpoints { file :: AbsFilePath }
+  ClearModBreakpoints :: { file :: AbsFilePath } -> Command ()
 
   -- | Clear all function breakpoints
-  | ClearFunctionBreakpoints
+  ClearFunctionBreakpoints :: Command ()
 
   -- | Get all threads
-  | GetThreads
+  GetThreads :: Command [DebuggeeThread]
 
   -- | Get the evaluation stacktrace until the current breakpoint.
-  | GetStacktrace RemoteThreadId
+  GetStacktrace :: RemoteThreadId -> Command BackTrace
 
   -- | Get the list of available scopes at the current breakpoint
-  | GetScopes RemoteThreadId Int
+  GetScopes :: RemoteThreadId -> Int -> Command [ScopeInfo]
 
   -- | Get the variables in scope for the current breakpoint.
   --
   -- Note: for GHCs <9.16 this only reports the variables free in the expression
   -- we're stopped at rather than all variables in scope.
-  | GetVariables RemoteThreadId Int{-stack frame positional ix-} VariableReference
+  GetVariables :: RemoteThreadId -> Int{-stack frame positional ix-} -> VariableReference -> Command VariableResult
 
   -- | Get information about the current exception (if any) on a thread.
-  | GetExceptionInfo RemoteThreadId
+  GetExceptionInfo :: RemoteThreadId -> Command ExceptionInfo
 
   -- | Get information about ghc session used.
-  | GetGhcSessionInfo
+  GetGhcSessionInfo :: Command GhcSessionInfo
 
   -- | Evaluate an expression at the current breakpoint.
   --
   -- When the frame id is given, the expression is run in the context of that frame.
-  | DoEval (Maybe (RemoteThreadId, Int{-stack frame positional ix-})) String
+  DoEval :: Maybe (RemoteThreadId, Int{-stack frame positional ix-}) -> String -> Command EvalResult
 
   -- | Resume the paused thread using the given 'ResumeStep' and 'ResumeTheWorld' options.
   -- See the respective haddocks for details.
@@ -143,7 +145,7 @@ data Command
   -- - To "global step-next": @DoResume <a tid> ResumeStepLocal ResumeTheWorld@;
   --   All threads will be resumed and the specified thread will break at the
   --   next local breakpoint.
-  | DoResume RemoteThreadId ResumeStep ResumeTheWorld
+  DoResume :: RemoteThreadId -> ResumeStep -> ResumeTheWorld -> Command EvalResult
 
   -- | Execute a prog with debugging enabled. Breaks on the existing breakpoints.
   --
@@ -152,36 +154,60 @@ data Command
   -- When the @'EntryPoint'@ is @'Main'@, @'runArgs'@ are set as process
   -- invocation arguments (as in @argv@) rather than passed directly as a
   -- Haskell function arguments.
-  | DebugExecution { entryPoint :: EntryPoint, entryFile :: AbsFilePath, runArgs :: [String] }
+  DebugExecution :: { entryPoint :: EntryPoint, entryFile :: AbsFilePath, runArgs :: [String] } -> Command EvalResult
 
   -- | Request the debuggee to stop.
   --
   -- Does not forcibly kill the debuggee, reports whether it actually stopped instead.
-  | TerminateDebuggee
+  TerminateDebuggee :: Command Bool
+
+-- | Why the debugger failed to produce the result of a command
+data DebuggerFailure
+  -- | The debugger failed to handle the command, but can handle further ones.
+  = NonFatalError String
+  -- | The debugger thread was aborted.
+  | Aborted String
   deriving stock (Generic)
   deriving anyclass (Binary)
 
--- | The responses sent by `haskell-debugger` to the client
-data Response
-  = DidEval EvalResult
-  | DidSetBreakpoint BreakFound
-  | DidRemoveBreakpoint BreakFound
-  | DidGetBreakpoints (Maybe SourceSpan)
-  | DidClearBreakpoints
-  | DidResume EvalResult
-  | DidExec EvalResult
-  | DidTerminate Bool
-  | GotThreads [DebuggeeThread]
-  | GotStacktrace BackTrace
-  | GotScopes [ScopeInfo]
-  | GotVariables VariableResult
-  | GotExceptionInfo ExceptionInfo
-  | GotGhcSessionInfo GhcSessionInfo
-  | Aborted String
-  | NonFatalError String
-  | Initialised
-  deriving stock (Generic)
-  deriving anyclass (Binary)
+-- | A command with a serialisable result, for sending commands over the wire.
+data SomeCommand where
+  SomeCommand :: Binary a => Command a -> SomeCommand
+
+instance Binary SomeCommand where
+  put (SomeCommand c) = case c of
+    SetBreakpoint b o           -> putWord8 0  >> put b >> put o
+    DelBreakpoint b             -> putWord8 1  >> put b
+    GetBreakpointsAt b          -> putWord8 2  >> put b
+    ClearModBreakpoints f       -> putWord8 3  >> put f
+    ClearFunctionBreakpoints    -> putWord8 4
+    GetThreads                  -> putWord8 5
+    GetStacktrace t             -> putWord8 6  >> put t
+    GetScopes t i               -> putWord8 7  >> put t >> put i
+    GetVariables t i r          -> putWord8 8  >> put t >> put i >> put r
+    GetExceptionInfo t          -> putWord8 9  >> put t
+    GetGhcSessionInfo           -> putWord8 10
+    DoEval f e                  -> putWord8 11 >> put f >> put e
+    DoResume t s w              -> putWord8 12 >> put t >> put s >> put w
+    DebugExecution ep ef as     -> putWord8 13 >> put ep >> put ef >> put as
+    TerminateDebuggee           -> putWord8 14
+  get = getWord8 >>= \case
+    0  -> SomeCommand <$> (SetBreakpoint <$> get <*> get)
+    1  -> SomeCommand . DelBreakpoint <$> get
+    2  -> SomeCommand . GetBreakpointsAt <$> get
+    3  -> SomeCommand . ClearModBreakpoints <$> get
+    4  -> pure $ SomeCommand ClearFunctionBreakpoints
+    5  -> pure $ SomeCommand GetThreads
+    6  -> SomeCommand . GetStacktrace <$> get
+    7  -> SomeCommand <$> (GetScopes <$> get <*> get)
+    8  -> SomeCommand <$> (GetVariables <$> get <*> get <*> get)
+    9  -> SomeCommand . GetExceptionInfo <$> get
+    10 -> pure $ SomeCommand GetGhcSessionInfo
+    11 -> SomeCommand <$> (DoEval <$> get <*> get)
+    12 -> SomeCommand <$> (DoResume <$> get <*> get <*> get)
+    13 -> SomeCommand <$> (DebugExecution <$> get <*> get <*> get)
+    14 -> pure $ SomeCommand TerminateDebuggee
+    n  -> fail $ "Binary SomeCommand: unknown tag " ++ show n
 
 --------------------------------------------------------------------------------
 -- Core Datatypes

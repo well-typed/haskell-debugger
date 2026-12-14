@@ -1,6 +1,6 @@
 {-# LANGUAGE CPP, NamedFieldPuns, TupleSections, LambdaCase,
    DuplicateRecordFields, RecordWildCards, TupleSections, ViewPatterns,
-   TypeApplications, ScopedTypeVariables, BangPatterns #-}
+   TypeApplications, ScopedTypeVariables, BangPatterns, GADTs #-}
 
 
 -- | Entry point to execute debugging commands
@@ -26,48 +26,38 @@ import qualified GHC.Debugger.Monad.Load as Load
 --------------------------------------------------------------------------------
 
 -- | Execute the given debugger command in the current 'Debugger' session
-execute :: Command -> Debugger Response
+execute :: Command a -> Debugger a
 execute = \case
 
   ------------------------------------------------------------------------------
   -- GHC.Debugger.Breakpoint
   ------------------------------------------------------------------------------
 
-  ClearFunctionBreakpoints -> DidClearBreakpoints <$
-    Break.clearBreakpoints Nothing
-  ClearModBreakpoints fp -> DidClearBreakpoints <$
-    Break.clearBreakpoints (Just fp)
-  SetBreakpoint brk BreakOpts{..} -> DidSetBreakpoint <$>
+  ClearFunctionBreakpoints -> Break.clearBreakpoints Nothing
+  ClearModBreakpoints fp -> Break.clearBreakpoints (Just fp)
+  SetBreakpoint brk BreakOpts{..} ->
     Break.setBreakpoint brk
                   (Break.condBreakEnableStatus breakHitCount breakCondition)
                   (maybe BreakpointStop (BreakpointLogAndResume . Break.logMessageExpression) breakLogMessage)
-  DelBreakpoint bp -> DidRemoveBreakpoint <$>
-    Break.setBreakpoint bp BreakpointDisabled BreakpointStop
-  GetBreakpointsAt bp -> DidGetBreakpoints <$>
-    Break.getBreakpointsAt bp
+  DelBreakpoint bp -> Break.setBreakpoint bp BreakpointDisabled BreakpointStop
+  GetBreakpointsAt bp -> Break.getBreakpointsAt bp
 
   ------------------------------------------------------------------------------
   -- GHC.Debugger.Stopped
   ------------------------------------------------------------------------------
 
-  GetThreads -> GotThreads <$>
-    Stopped.getThreads -- should this really be in Stopped?
-  GetStacktrace i -> GotStacktrace . Backtrace <$>
-    Stopped.getStacktrace i
-  GetScopes threadId frameIx -> GotScopes <$>
-    Stopped.getScopes threadId frameIx
-  GetVariables threadId frameIx varRef -> GotVariables <$>
-    Stopped.getVariables threadId frameIx varRef
-  GetExceptionInfo threadId -> GotExceptionInfo <$>
-    Stopped.getExceptionInfo threadId
+  GetThreads -> Stopped.getThreads -- should this really be in Stopped?
+  GetStacktrace i -> Backtrace <$> Stopped.getStacktrace i
+  GetScopes threadId frameIx -> Stopped.getScopes threadId frameIx
+  GetVariables threadId frameIx varRef -> Stopped.getVariables threadId frameIx varRef
+  GetExceptionInfo threadId -> Stopped.getExceptionInfo threadId
 
-  GetGhcSessionInfo -> GotGhcSessionInfo <$> Load.getGhcSessionInfo
+  GetGhcSessionInfo -> Load.getGhcSessionInfo
   ------------------------------------------------------------------------------
   -- GHC.Debugger.Run
   ------------------------------------------------------------------------------
 
-  DoEval mfid exp_s -> DidEval <$>
-    Run.doEvalCommand mfid exp_s
+  DoEval mfid exp_s -> Run.doEvalCommand mfid exp_s
 
   -- TODO: We shouldn't block waiting for the result of these operations, because that means we can never resume/step two threads simultaneously.
   -- Recall we take things to evaluate from the message queue, but we execute them serially. Here we should do something like `forkIO $ reply`
@@ -79,11 +69,11 @@ execute = \case
   -- thread hits as possible and emit thread paused events.
   --
   -- Resuming invalidates the variable references handed out so far.
-  DoResume tid step world -> DidResume <$> do
+  DoResume tid step world -> do
     clearTermKeys
     Run.doResume tid step world
 
-  DebugExecution { entryPoint, entryFile, runArgs } -> DidExec <$> do
+  DebugExecution { entryPoint, entryFile, runArgs } -> do
     clearTermKeys
     Run.debugExecution entryFile entryPoint runArgs
 
@@ -96,4 +86,4 @@ execute = \case
   -- running debugee is to kill the main debugger thread.
   --
   -- This Command can already be used to fully terminate a stopped debuggee though.
-  TerminateDebuggee -> DidTerminate <$> terminateDebuggee
+  TerminateDebuggee -> terminateDebuggee
