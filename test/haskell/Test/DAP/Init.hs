@@ -11,13 +11,15 @@ module Test.DAP.Init where
 import Data.Maybe
 import           Control.Exception hiding (handle)
 import           Network.Run.TCP
-import           Network.Socket             (Family(AF_INET), SockAddr(SockAddrInet, SockAddrInet6), SocketOption(ReuseAddr), SocketType(Stream), bind, close, defaultProtocol, getSocketName, setSocketOption, socket, socketToHandle, tupleToHostAddress)
+import           Network.Socket             (Family(AF_INET), SockAddr(SockAddrInet), SocketType(Stream), bind, close, defaultProtocol, socket, socketToHandle, tupleToHostAddress)
 import           System.IO
+import           System.IO.Unsafe (unsafePerformIO)
 import           Control.Retry
 import           Data.IORef
 import System.Environment (lookupEnv)
 import System.FilePath ((</>), (<.>))
 import qualified System.Process as P
+import System.Random (randomRIO)
 ----------------------------------------------------------------------------
 import GHC.Debugger.Utils (silenceEOF)
 import           Test.DAP.Messages
@@ -52,7 +54,8 @@ data TestDAPServer = TestDAPServer
   , testDAPServerPaths :: (String,String)
   }
 
--- | Launch an @hdb server@ for tests on a random local port and capture stdout.
+-- | Launch an @hdb server@ for tests on a free local port (see
+--   'getAvailablePort') and capture stdout.
 --   Prefer withTestDAPServer because it will terminate the process at the end.
 startTestDAPServer :: FilePath -> [String] -> IO TestDAPServer
 startTestDAPServer testDir flags = do
@@ -101,17 +104,55 @@ withTestDAPServer dir flags check' = do
       testDAPServerCleanup
       (check' test_dir)
 
+-- | Choose a free port for a test @hdb server@.
+--
+-- The @dap@ library binds the server socket, so the server cannot simply bind
+-- port 0 and report the port it got. We choose the port here, and the server
+-- binds it some time later. So we do not ask the OS for a free port (bind port
+-- 0, then close): before the server binds that port, the OS can give it to
+-- another socket of the parallel tests, and the server then fails with
+-- "bind: resource busy (Address already in use)".
+--
+-- Instead, the ports come from 'testPortRange', which is below the ephemeral port
+-- ranges of Linux (32768-60999), macOS and Windows (49152-65535). The OS does
+-- not give these ports to a bind of port 0 or to an outgoing connection, so
+-- only explicit binds can take them. A process-wide counter makes sure that
+-- two tests never get the same port. We still check each port with a bind, to
+-- skip ports that other programs use.
 getAvailablePort :: IO Int
-getAvailablePort =
-  bracket open close $ \sock -> do
-    setSocketOption sock ReuseAddr 1
-    bind sock (SockAddrInet 0 (tupleToHostAddress (0, 0, 0, 0)))
-    getSocketName sock >>= \case
-      SockAddrInet port _ -> pure (fromIntegral port)
-      SockAddrInet6 port _ _ _ -> pure (fromIntegral port)
-      addr -> error $ "getAvailablePort: unexpected socket address " ++ show addr
+getAvailablePort = go (100 :: Int)
   where
-    open = socket AF_INET Stream defaultProtocol
+    go 0 = fail "getAvailablePort: found no free port in testPortRange"
+    go attempts = do
+      port <- atomicModifyIORef' nextTestPort $ \p -> (wrapTestPort (p + 1), p)
+      free <- isPortFree port
+      if free then pure port else go (attempts - 1)
+
+-- | Ports for test servers. See 'getAvailablePort'.
+testPortRange :: (Int, Int)
+testPortRange = (20000, 32767)
+
+wrapTestPort :: Int -> Int
+wrapTestPort p = lo + (p - lo) `mod` (hi - lo + 1)
+  where (lo, hi) = testPortRange
+
+-- | The next port that 'getAvailablePort' tries. It starts at a random place in
+-- 'testPortRange', so that two test runs at the same time are not likely to
+-- try the same ports.
+nextTestPort :: IORef Int
+nextTestPort = unsafePerformIO $ newIORef =<< randomRIO testPortRange
+{-# NOINLINE nextTestPort #-}
+
+-- | Check that we can bind the port on all IPv4 addresses. We do not set
+-- @SO_REUSEADDR@ (the server does), so this check fails in more cases than the
+-- bind of the server: a port that passes it is also free for the server.
+isPortFree :: Int -> IO Bool
+isPortFree port =
+  bracket (socket AF_INET Stream defaultProtocol) close $ \sock -> do
+    r <- try $ bind sock (SockAddrInet (fromIntegral port) (tupleToHostAddress (0, 0, 0, 0)))
+    pure $ case r of
+      Left (_ :: IOException) -> False
+      Right () -> True
 
 --------------------------------------------------------------------------------
 -- * Launch the client connecting to the server (the test driver)
