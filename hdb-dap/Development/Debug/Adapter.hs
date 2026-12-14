@@ -4,7 +4,6 @@
 {-# LANGUAGE DerivingStrategies #-}
 module Development.Debug.Adapter where
 
-import Control.Concurrent
 import Control.Monad.Catch
 import Control.Monad.Error.Class (MonadError(..))
 import Control.Monad.IO.Class (MonadIO(..))
@@ -15,7 +14,7 @@ import qualified Data.Text as T
 
 import DAP
 import qualified GHC
-import qualified GHC.Debugger.Interface.Messages as D (Command, Response, RemoteThreadId, VariableReference)
+import qualified GHC.Debugger.Interface.Messages as D (DbgBackend, RemoteThreadId, VariableReference)
 import GHC.Debugger.Interface.Messages (AbsFilePath, unAbs)
 
 type DebugAdaptor = Adaptor DebugAdaptorState Request
@@ -28,12 +27,9 @@ deriving newtype instance MonadCatch (Adaptor a b)
 -- | Debugger state:
 --
 -- * Keep a mapping from DAP breakpoint ids to internal breakpoint ids
--- * Keep the MVar through which synchronous communication with the debugger is done.
---    - The debugger main worker writes to this MVar responses (and, for now, events too)
---    - The handler worker reads from this MVar and writes them to the client with the 'Adapter'.
+-- * Keep the backend through which commands are sent to the debugger.
 data DebugAdaptorState = DAS
-      { syncRequests  :: MVar D.Command
-      , syncResponses :: MVar D.Response
+      { dbgBackend    :: D.DbgBackend
       , nextFreshId   :: !Int
       , breakpointMap :: Map.Map GHC.InternalBreakpointId BreakpointSet
       , stackFrameMap :: IM.IntMap StackFrameIx

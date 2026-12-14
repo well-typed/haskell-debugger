@@ -27,8 +27,7 @@ startExecution = do
   let entry
         | entryPoint == "main" = MainEntry Nothing
         | otherwise            = FunctionEntry entryPoint
-  DidExec er <- sendSync DebugExecution{entryPoint = entry, entryFile, runArgs = entryArgs}
-  return er
+  sendSync DebugExecution{entryPoint = entry, entryFile, runArgs = entryArgs}
 
 --------------------------------------------------------------------------------
 -- * Eval
@@ -46,7 +45,7 @@ commandEvaluate = do
       Just (StackFrameIx tid frameId) -> pure (Just (tid, frameId))
       Nothing -> sendError (ErrorMessage (T.pack $ "Could not find stack frame for id " ++ show dapFrameId)) Nothing
 
-  DidEval er <- sendSync (DoEval frame (T.unpack evaluateArgumentsExpression))
+  er <- sendSync (DoEval frame (T.unpack evaluateArgumentsExpression))
 
   let simpleEvalResp res ty = EvaluateResponse
         { evaluateResponseResult             = res

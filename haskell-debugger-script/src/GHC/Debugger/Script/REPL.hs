@@ -72,10 +72,10 @@ showExceptionStop :: Break -> Script T.Text
 showExceptionStop Break{breakId = Just _} = pure T.empty
 showExceptionStop Break{breakId = Nothing, breakThread} = do
   info <- MC.try @_ @NonFatalDebuggerError (sendSync (GetExceptionInfo breakThread)) >>= \case
-    Right (GotExceptionInfo excInfo) -> pure $ renderExceptionInfo excInfo ++ "\n"
+    Right excInfo -> pure $ renderExceptionInfo excInfo ++ "\n"
     _ -> pure ""
   loc <- MC.try @_ @NonFatalDebuggerError (sendSync (GetStacktrace breakThread)) >>= \case
-    Right (GotStacktrace (Backtrace (frame:_))) -> pure $ renderSourceSpan frame.sourceSpan
+    Right (Backtrace (frame:_)) -> pure $ renderSourceSpan frame.sourceSpan
     _ -> pure "<unknown>"
   pure $ T.pack $ "\n" ++ info ++ "Exception location: " ++ loc
 

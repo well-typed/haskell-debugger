@@ -31,7 +31,7 @@ import Development.Debug.Adapter.Interface
 -- | Command to get thread information at current stopped point
 commandThreads :: DebugAdaptor ()
 commandThreads = do
-  GotThreads ts <- sendSync GetThreads
+  ts <- sendSync GetThreads
   sendThreadsResponse $
     map (\t ->
       Thread
@@ -49,7 +49,7 @@ commandStackTrace :: DebugAdaptor ()
 commandStackTrace = do
   StackTraceArguments{..} <- getArguments
   let threadId = RemoteThreadId stackTraceArgumentsThreadId
-  GotStacktrace (Backtrace stackFrames) <- sendSync (GetStacktrace threadId)
+  Backtrace stackFrames <- sendSync (GetStacktrace threadId)
   (responseFrames, newStackFrameMap) <- fmap (unzip . concat) $
     forM (zip stackFrames [0..]) $ \(stackFrame, stackFrameIx) -> do
       freshId <- getFreshId
@@ -87,7 +87,7 @@ commandScopes = do
     Nothing -> do
       sendErrorResponse (ErrorMessage (T.pack $ "Could not find stack frame for id " ++ show frameId)) Nothing
     Just six@(StackFrameIx threadId frameIx) -> do
-      GotScopes scopes <- sendSync (GetScopes threadId frameIx)
+      scopes <- sendSync (GetScopes threadId frameIx)
       sendScopesResponse . ScopesResponse =<<
         mapM (scopeInfoToScope six) scopes
 
@@ -132,7 +132,7 @@ commandVariables = do
   case IM.lookup variablesArgumentsVariablesReference vsMap of
     Nothing -> sendErrorResponse (ErrorMessage (T.pack $ "Could not find variable reference " ++ show variablesArgumentsVariablesReference)) Nothing
     Just (VariablesIx six@(StackFrameIx threadId frameIx) varRef) -> do
-      GotVariables vars <- sendSync (GetVariables threadId frameIx varRef)
+      vars <- sendSync (GetVariables threadId frameIx varRef)
       sendVariablesResponse . VariablesResponse =<<
         mapM (varInfoToVariables six) (variableResultToList vars)
       case vars of

@@ -9,7 +9,7 @@ module Development.Debug.Adapter.Stepping
 
 import DAP
 
-import GHC.Debugger.Interface.Messages hiding (Command, Response)
+import GHC.Debugger.Interface.Messages hiding (Command)
 
 import Development.Debug.Adapter
 import Development.Debug.Adapter.Interface
@@ -21,7 +21,7 @@ commandContinue = do
   let rtw = bool_single_thrd continueArgumentsSingleThread
   let rsm = DoResume (RemoteThreadId continueArgumentsThreadId) ResumeNoStep rtw
   resetObjectReferences
-  DidResume er <- sendInterleaved rsm $
+  er <- sendInterleaved rsm $
     sendContinueResponse (ContinueResponse (maybe True not continueArgumentsSingleThread))
   handleEvalResult False er
 
@@ -31,7 +31,7 @@ commandNext = do
   let rtw = bool_single_thrd nextArgumentsSingleThread
   let rsm = DoResume (RemoteThreadId nextArgumentsThreadId) ResumeStepLocal rtw
   resetObjectReferences
-  DidResume er <- sendInterleaved rsm sendNextResponse
+  er <- sendInterleaved rsm sendNextResponse
   handleEvalResult True er
 
 commandStepIn :: DebugAdaptor ()
@@ -40,7 +40,7 @@ commandStepIn = do
   let rtw = bool_single_thrd stepInArgumentsSingleThread
   let rsm = DoResume (RemoteThreadId stepInArgumentsThreadId) ResumeSingleStep rtw
   resetObjectReferences
-  DidResume er <- sendInterleaved rsm sendStepInResponse
+  er <- sendInterleaved rsm sendStepInResponse
   handleEvalResult True er
 
 commandStepOut :: DebugAdaptor ()
@@ -49,7 +49,7 @@ commandStepOut = do
   let rtw = bool_single_thrd stepOutArgumentsSingleThread
   let rsm = DoResume (RemoteThreadId stepOutArgumentsThreadId) ResumeStepOut rtw
   resetObjectReferences
-  DidResume er <- sendInterleaved rsm sendStepOutResponse
+  er <- sendInterleaved rsm sendStepOutResponse
   handleEvalResult True er
 
 --------------------------------------------------------------------------------

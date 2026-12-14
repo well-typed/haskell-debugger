@@ -24,7 +24,6 @@ import Control.Monad.Reader
 
 import Control.Exception
 import System.IO (readFile')
-import Data.Coerce
 import Control.Monad
 import qualified Data.List as List
 import Control.Monad.Catch as MC
@@ -42,7 +41,7 @@ newtype Stepped = Stepped { stepped :: EvalResult }
 
 instance REPLShow Stepped where
   replShow (Stepped (EvalStopped b)) = do
-    GotScopes scopes <- sendSync (GetScopes b.breakThread 0)
+    scopes <- sendSync (GetScopes b.breakThread 0)
     (T.show scopes <>) <$> showExceptionStop b
   replShow (Stepped e) = replShow e
 
@@ -98,9 +97,7 @@ defaultBreakOpts = BreakOpts Nothing Nothing Nothing
 -- | Like 'breakWith', with the given settings, e.g.
 -- @breakWithOpts bp defaultBreakOpts{breakCondition = Just "x > 3"}@
 breakWithOpts :: Breakpoint -> BreakOpts -> Script BreakFound
-breakWithOpts brk opts = do
-  DidSetBreakpoint bf <- sendSync $ SetBreakpoint brk opts
-  return bf
+breakWithOpts brk opts = sendSync $ SetBreakpoint brk opts
 
 -- | Remove a breakpoint set with 'break'.
 delete :: FilePath -> LineNo -> Maybe ColNo -> Script BreakFound
@@ -108,9 +105,7 @@ delete fp lineNum columnNum = deleteWith =<< moduleBreak fp lineNum columnNum
 
 -- | Remove a breakpoint set with 'breakWith'.
 deleteWith :: Breakpoint -> Script BreakFound
-deleteWith brk = do
-  DidRemoveBreakpoint bf <- sendSync $ DelBreakpoint brk
-  return bf
+deleteWith brk = sendSync $ DelBreakpoint brk
 
 moduleBreak :: FilePath -> LineNo -> Maybe ColNo -> Script Breakpoint
 moduleBreak fp lineNum columnNum = do
@@ -136,7 +131,7 @@ run = runWith . (.runArgs) =<< asks debugExecutionArgs
 runWith :: [String] -> Script EvalResult
 runWith runArgs = do
   DebugExecutionArgs{entryPoint, entryFile} <- asks debugExecutionArgs
-  DidExec res <- sendSync DebugExecution{..}
+  res <- sendSync DebugExecution{..}
   handleEvalResult res
 
 -- Nothing = active thead
@@ -153,14 +148,10 @@ backtraceAt m =
       backtrace' t.tId
   where
     backtrace' :: RemoteThreadId -> Script BackTrace
-    backtrace' tid = do
-      GotStacktrace st <- sendSync $ GetStacktrace tid
-      pure st
+    backtrace' tid = sendSync $ GetStacktrace tid
 
 threads :: Script [DebuggeeThread]
-threads = do
-  GotThreads ts <- sendSync GetThreads
-  pure $ coerce ts
+threads = sendSync GetThreads
 
 -- make the "current stack frame" the frame 5 frames before the current one for the current active thread
 up, down :: Int -> Script StackFrame
@@ -186,7 +177,7 @@ var m name0 = do
   displayVar' tId ix name0
   where
     displayVar' tId ix name = do
-      GotVariables vs <- sendSync $ GetVariables tId ix LocalVariables
+      vs <- sendSync $ GetVariables tId ix LocalVariables
       pure $ List.find ((== name) . varName) (variableResultToList vs)
 
 
@@ -213,8 +204,7 @@ outputStrLn = output . Stdout . T.pack
 fetchFields :: (RemoteThreadId, Int) -> VarInfo -> Script (Either String [VarInfo])
 fetchFields (tId, ix) VarInfo{varRef = ref@(SpecificVariable _), ..} =
   MC.try (sendSync (GetVariables tId ix ref)) >>= \case
-    Right (GotVariables res) -> pure $ Right (variableResultToList res)
-    Right _ -> pure $ Left ("Unexpected response when fetching fields for " ++ varName)
+    Right res -> pure $ Right (variableResultToList res)
     Left (NonFatalDebuggerError err) -> pure $ Left ("Failed to fetch fields for " ++ varName ++ ": " ++ err)
 fetchFields _ _ = pure (Right [])
 
@@ -227,7 +217,7 @@ variablesAt m = do
   pos@(tId,ix) <- case m of
     Nothing -> getCurrentStackPos
     Just StackFrame{tId,ix} -> pure (tId,ix)
-  GotVariables vs <- sendSync $ GetVariables tId ix LocalVariables
+  vs <- sendSync $ GetVariables tId ix LocalVariables
   pure $ Variables pos vs
 
 variables :: Script Variables
@@ -237,7 +227,7 @@ variables = variablesAt Nothing
 list :: Script Listing
 list = do
   (tId, ix) <- getCurrentStackPos
-  GotStacktrace (Backtrace st) <- sendSync $ GetStacktrace tId
+  Backtrace st <- sendSync $ GetStacktrace tId
   let sp = (st List.!! ix).sourceSpan
   when (List.null (unAbs sp.file)) $ liftIO $ throwIO NoSourceLocation
   src <- liftIO $ readFile' (unAbs sp.file)
@@ -249,7 +239,7 @@ list = do
 -- TODO: actually non-block
 resume :: DebuggeeThread -> Script (Async EvalResult)
 resume dbgTh = do
-  DidResume e <- sendSync $ DoResume dbgTh.tId ResumeNoStep ResumeJustThisThread
+  e <- sendSync $ DoResume dbgTh.tId ResumeNoStep ResumeJustThisThread
   pure $ Async $ handleEvalResult e
 
 
@@ -262,7 +252,7 @@ waitAny [] = error "waitAny: Nothing to wait on."
 resumeAll :: Script EvalResult
 resumeAll = do
   (tId,_) <- getCurrentStackPos
-  DidResume e <- sendSync $ DoResume tId ResumeNoStep ResumeTheWorld
+  e <- sendSync $ DoResume tId ResumeNoStep ResumeTheWorld
   handleEvalResult e
 
 -- | Like 'resumeAll' for backward compatibility at CLI
@@ -273,7 +263,7 @@ continue = resumeAll
 print :: String -> Script EvalResult
 print code = do
   m <- getCurrentStackPos'
-  DidEval e <- sendSync $ DoEval m code
+  e <- sendSync $ DoEval m code
   -- Evaluation runs to completion, so we are still stopped where we were.
   throwIfAborted e
 
@@ -292,5 +282,5 @@ finish = stepWith ResumeStepOut
 stepWith :: ResumeStep -> Script Stepped
 stepWith s = do
   (tid,_) <- getCurrentStackPos
-  DidResume e <- sendSync $ DoResume tid s ResumeTheWorld
+  e <- sendSync $ DoResume tid s ResumeTheWorld
   Stepped <$> handleEvalResult e

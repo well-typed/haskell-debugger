@@ -41,7 +41,7 @@ import qualified Development.Debug.Adapter.Output as Output
 import GHC.Utils.Logger (defaultLogActionWithHandles)
 import GHC.Debugger.Utils (forwardHandleToLogger)
 import qualified GHC.Debugger.Monad as Debugger
-import GHC.Debugger.Interface.Messages hiding (Command, Response)
+import GHC.Debugger.Interface.Messages hiding (Command)
 
 import DAP
 import Development.Debug.Adapter.Handles
@@ -109,9 +109,6 @@ initDebugger l0 mainScope servConf interpChoice
                          , cradleFile
                          , externalInterpreterArgs = fromMaybe [] -> externalInterpreterArgs
                          } = do
-  syncRequests  <- liftIO newEmptyMVar
-  syncResponses <- liftIO newEmptyMVar
-
   entryFile <- case entryFileMaybe of
     Nothing -> throwError ("Missing \"entryFile\" key in debugger configuration", Nothing)
     Just ef -> pure ef
@@ -163,6 +160,8 @@ initDebugger l0 mainScope servConf interpChoice
           , supportsANSIHyperlinks = False -- VSCode does not support this
           , interpreterSettings = dapdInterpreterSettings dapd
           }
+      (dbgBackend, runDebuggerThread) <- liftIO $ debuggerThreadBackend dbgLog debugRunner defaultRunConf
+      let
         absEntryFile = projectRoot /> entryFile
         daState = DAS{entryFile=absEntryFile,waitForDebuggee = dapdWaitForDebuggee dapd,..}
         ld = contramap (ForwardingThreadLog . flip WithSeverity Debug) l
@@ -175,7 +174,7 @@ initDebugger l0 mainScope servConf interpChoice
                 , "units: " <> unwords units
                 , "args: " <> unwords args
                 ]
-            debuggerThread dbgLog debugRunner defaultRunConf syncRequests syncResponses
+            runDebuggerThread
             , \withAdaptor -> forwardHandleToLogger ld readDAPOutput $
             LogAction (\msg -> withAdaptor (Output.neutral msg))
             ]
