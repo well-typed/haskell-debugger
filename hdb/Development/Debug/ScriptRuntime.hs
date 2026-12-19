@@ -189,10 +189,11 @@ scriptEvalThread logger runConf debugExecutionArgs ghcs dbgBackend gi = do
         _ <- GHC.runDecls "instance GHC.GHCi.GHCiSandboxIO Script where ghciStepIO = runScript _script_eval_env"
         GHC.setGHCiMonad "Script"
 
-        [replPrintName] <- GHC.runDecls "replPrintDef x = runScript _script_eval_env (replPrint x)"
+        -- A 'Name' before GHC 10.1, a 'TyThing' since then.
+        [replPrintDef] <- GHC.runDecls "replPrintDef x = runScript _script_eval_env (replPrint x)"
 
         GHC.modifySession $ \hsc_env ->
-          hsc_env {GHC.hsc_IC = GHCi.setInteractivePrintName (GHC.hsc_IC hsc_env) replPrintName}
+          hsc_env {GHC.hsc_IC = GHCi.setInteractivePrintName (GHC.hsc_IC hsc_env) (GHC.getName replPrintDef)}
 
       liftIO $ do
         tid <- myThreadId
@@ -233,6 +234,12 @@ setupScriptEvalSession dbgL runConf debugExecutionArgs GhcInvocation{..} debugge
       GHC.modifySessionM $ liftIO . addInteractiveGhcDebuggerUnit' dbs (debuggerScriptUnitId:deps)
 
     modifyInteractiveDebuggerDynFlags (`GHC.gopt_unset` GHC.Opt_NoIt)
+#if MIN_VERSION_ghc(10,1,0)
+    -- To resume a thread, GHC waits for the last sandboxed evaluation that
+    -- started in the process. With the internal interpreter that would be the
+    -- script statement which asks for the resume, so both would wait forever.
+    modifyInteractiveDebuggerDynFlags (`GHC.gopt_unset` GHC.Opt_GhciSandbox)
+#endif
 
     m
 

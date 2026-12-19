@@ -87,7 +87,14 @@ instance Show InconsistentInterpreterFlags where
 instance Exception InconsistentInterpreterFlags
 
 
-mkExternalInterpreterFromIOSetup :: IO Interp -> LogAction IO DebuggerLog -> DynFlags -> Ghc a -> Ghc a
+-- | The interpreter as 'hsc_interp' has it.
+#if MIN_VERSION_ghc(10,1,0)
+type SessionInterp = SafeInterp
+#else
+type SessionInterp = Interp
+#endif
+
+mkExternalInterpreterFromIOSetup :: IO SessionInterp -> LogAction IO DebuggerLog -> DynFlags -> Ghc a -> Ghc a
 mkExternalInterpreterFromIOSetup m _l dflags mainGhcThread = do
   unless (gopt Opt_ExternalInterpreter dflags) $ do
     throw $ InconsistentInterpreterFlags $ "Used ghc flag  -fno-external-interpreter instead of --internal-interpreter haskell-debugger flag."
@@ -144,7 +151,7 @@ mkExternalInterpreterSubProcessSetup std_in std_out std_err putHandles _l dflags
 -- The given 'Socket' should be listening on '$port'.
 --
 -- Note: no attempt is made to capture the standard input/output/error.
-extInterpFromListeningSocket :: Socket -> IO Interp
+extInterpFromListeningSocket :: Socket -> IO SessionInterp
 extInterpFromListeningSocket sock0 = do
   port <- socketPort sock0
   putStrLn $ "Connected to " ++ show port
@@ -161,11 +168,15 @@ extInterpFromListeningSocket sock0 = do
         Nothing  -> fail $ "invalid external interpreter PID on socket: " ++ show pidLine
       ph <- mkProcessHandle (fromIntegral pid) False
       interpPipe <- mkPipeFromHandles bi_h bi_h
+#if !MIN_VERSION_ghc(10,1,0)
       lock <- newMVar ()
+#endif
       let process = InterpProcess
                       { interpHandle = ph
                       , interpPipe
+#if !MIN_VERSION_ghc(10,1,0)
                       , interpLock   = lock
+#endif
                       }
 
       pending_frees <- newMVar []
@@ -188,7 +199,14 @@ extInterpFromListeningSocket sock0 = do
       s            <- newMVar $ InterpRunning inst
       loader       <- Loader.uninitializedLoader
       fs_cache     <- newMVar emptyFsEnv
-      return (Interp (ExternalInterp (ExtIServ (ExtInterpState conf s))) loader lookup_cache fs_cache)
+      let extInterp = ExternalInterp (ExtIServ (ExtInterpState conf s))
+#if MIN_VERSION_ghc(10,1,0)
+      -- No object suffix to swap, as for any external interpreter. Purging
+      -- objects is what GHC does where unloading them is not known to be safe.
+      return (SafeInterp (Interp extInterp loader lookup_cache fs_cache Nothing UnloadStrategyPurge))
+#else
+      return (Interp extInterp loader lookup_cache fs_cache)
+#endif
       )
 
 mkCliInterpreterSettings :: Bool -> Maybe FilePath -> IO InterpreterSettings

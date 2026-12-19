@@ -34,7 +34,12 @@ import GHC.Debugger.Monad
 evalExpr :: EvalExpr ForeignHValue -> Debugger (Either BadEvalStatus [ForeignHValue])
 evalExpr eval_expr = do
   hsc_env <- getSession
-  let eval_opts = initEvalOpts (hsc_dflags hsc_env) EvalStepNone
+  let eval_opts = (initEvalOpts (hsc_dflags hsc_env) EvalStepNone)
+#if MIN_VERSION_ghc(10,1,0)
+        -- We only want the result of this expression. A breakpoint that another
+        -- thread hits is for the evaluation that runs the debuggee.
+        { readAllBreaks = False }
+#endif
   handleMultiStatus <$>
     liftIO (Interp.evalStmt (hscInterp hsc_env) eval_opts eval_expr)
 
@@ -57,7 +62,11 @@ handleSingStatus status =
     Left e -> Left e
 
 -- | Handle the 'EvalStatus_' of an evaluation using 'EvalStepNone' which returns a list of values
+#if MIN_VERSION_ghc(10,1,0)
+handleMultiStatus :: EvalStatus [ForeignHValue] -> Either BadEvalStatus [ForeignHValue]
+#else
 handleMultiStatus :: EvalStatus_ [ForeignHValue] [HValueRef] -> Either BadEvalStatus [ForeignHValue]
+#endif
 handleMultiStatus status =
   case status of
     EvalComplete _ (EvalSuccess res) -> Right res

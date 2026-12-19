@@ -21,5 +21,30 @@ if impl(ghc >10.0)
         ghc-boot,
         ghc-prim,
 
+    -- Patched versions of packages that do not build with GHC HEAD yet. We need
+    -- it for strict, semialign and socks, which define mappend or return in a
+    -- way that GHC rejects (ghc/ghc!15795). Run `cabal update` to fetch it.
+    repository head.hackage.ghc.haskell.org
+        url: https://ghc.gitlab.haskell.org/head.hackage/
+        secure: True
+        key-threshold: 3
+        root-keys:
+            f76d08be13e9a61a377a85e2fb63f4c5435d40f8feb3e12eb05905edb8cdea89
+            26021a13b401500c8eb2761ca95c61f2d625bfef951b939a8124ed12ecf07329
+            7541f32a4ccca4f97aea3b22f5e593ba2c0267546016b992dfadcd2fe944e55d
+
+    -- entropy has a custom setup that needs Cabal < 3.17, and GHC has a newer
+    -- one. A setup program is linked statically, so it needs these libraries.
+    package Cabal
+        library-vanilla: True
+    package Cabal-syntax
+        library-vanilla: True
+
+    -- Remove this when a hie-bios release has haskell/hie-bios#542.
+    source-repository-package
+        type: git
+        location: https://github.com/haskell/hie-bios
+        tag: 159aa68de15d6bc2272058aff3ad1ff318ef81f8
+
 package haskell-debugger
   flags: +testing

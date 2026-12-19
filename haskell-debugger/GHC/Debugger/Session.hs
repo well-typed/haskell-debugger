@@ -35,6 +35,7 @@ module GHC.Debugger.Session (
   makeDynFlagsAbsoluteOverall,
   exposeModGraphUnitsInInteractiveGhcDebuggerUnit,
   graphsUnits,
+  setSessionModuleGraph,
   getTargetFileSummary,
   compileModuleWithDepsInHpt,
   home_unit_dflags,
@@ -62,9 +63,6 @@ import qualified Data.ByteString.Base16              as B16
 import qualified Data.ByteString.Char8               as B
 import qualified Data.List.NonEmpty as NonEmpty
 import qualified Data.Map as Map
-#if MIN_VERSION_ghc(10,1,0)
-import Data.IORef (newIORef)
-#endif
 import qualified Data.List as L
 import qualified Data.List as List
 import qualified Data.Containers.ListUtils as ListUtils
@@ -98,7 +96,7 @@ import GHC.Types.Target (InputFileBuffer)
 import GHC (ModSummary (ms_hspp_opts), ideclPkgQual, ImportDecl, GhcPs)
 import Data.Set (Set)
 import qualified GHC.Unit as GHC
-import GHC.Unit.Module.Graph (mg_mss, ModuleGraphNode (..), mnKey)
+import GHC.Unit.Module.Graph (ModuleGraph, mg_mss, ModuleGraphNode (..), mnKey)
 import GHC.Driver.Make
 import GHC.Unit.Home.ModInfo (HomeModInfo(..))
 import qualified GHC.Driver.Errors.Types as GHC
@@ -111,8 +109,10 @@ import GHC.Utils.TmpFs
 import Data.Foldable (for_)
 import GHC.Plugins (SourceError, try, RawPkgQual (..), HasCallStack, FastString, mkFastString, lookupUnitId)
 #if MIN_VERSION_ghc(10,1,0)
+import GHC.Data.OsPath (unsafeEncodeUtf)
 import GHC.Types.SourceText (SourceText (..))
 import GHC.Driver.CmdLine as GHC
+import GHC.Unit.Finder (knownHomeModulesOfGraph)
 #else
 import GHC.Types.SourceText (StringLiteral(..), SourceText (..))
 #endif
@@ -321,7 +321,11 @@ graphsUnits env = ListUtils.nubOrd $ modGraphUIDs ++ hugPreloadUIDs
   where
     -- [TODO](https://github.com/well-typed/haskell-debugger/issues/351): redundant?
     modGraphUIDs = (`mapMaybe` mg_mss mod_graph) $ \case
+#if MIN_VERSION_ghc(10,1,0)
+         UnitNode _home_uid _deps uid -> Just uid
+#else
          UnitNode  _deps uid -> Just uid
+#endif
          ModuleNode _ modl -> Just $ mnkUnitId $ mnKey modl
          InstantiationNode uid _ -> Just uid
          LinkNode _ _ -> Nothing
@@ -460,6 +464,18 @@ mkSimpleTarget df fp = GHC.Target (GHC.TargetFile fp Nothing) True (homeUnitId_ 
 hscSetUnitEnv :: UnitEnv -> HscEnv -> HscEnv
 hscSetUnitEnv ue env = env { hsc_unit_env = ue }
 
+-- | Set the module graph, and make sure that GHC can find all its modules, even
+-- those which are not on the search path (e.g. in-memory modules and scripts).
+--
+-- Before GHC 10.1, summarising a file added it to the finder cache. Now the
+-- session has to declare where the modules are.
+setSessionModuleGraph :: ModuleGraph -> HscEnv -> HscEnv
+#if MIN_VERSION_ghc(10,1,0)
+setSessionModuleGraph mg = setModuleGraph (knownHomeModulesOfGraph mg) mg
+#else
+setSessionModuleGraph = setModuleGraph
+#endif
+
 home_unit_dflags :: HscEnv -> UnitId -> Maybe DynFlags
 home_unit_dflags hsc_env uid
   = fmap homeUnitEnv_dflags
@@ -531,22 +547,27 @@ getTargetFileSummary hsc_env target
   | GHC.TargetFile file mb_phase <- targetId
   = do
     let offset_file = GHC.augmentByWorkingDirectory dflags file
+        not_found = Left $ GHC.singleMessage $
+          GHC.mkPlainErrorMsgEnvelope noSrcSpan (GHC.DriverFileNotFound offset_file)
     exists <- liftIO $ doesFileExist offset_file
-#if MIN_VERSION_ghc(10,1,0)
-    -- summariseFile now takes a mutable ModSummary cache (an IORef).
-    old_summary_map <- newIORef Map.empty
-#endif
     if exists || isJust maybe_buf
-    then summariseFile hsc_env home_unit old_summary_map offset_file mb_phase
-         maybe_buf
-    else
-      return $ Left $ GHC.singleMessage $
-      GHC.mkPlainErrorMsgEnvelope noSrcSpan (GHC.DriverFileNotFound offset_file)
+    then
+#if MIN_VERSION_ghc(10,1,0)
+      summariseSourceFile hsc_env home_unit
+        defaultSourceFileOptions
+          { sfo_start_phase = mb_phase
+          , sfo_contents = maybe_buf
+          }
+        (unsafeEncodeUtf offset_file) >>= \case
+          SummariseFound summary -> return $ Right summary
+          SummariseFailed errs -> return $ Left errs
+          SummariseNotThere -> return not_found
+#else
+      summariseFile hsc_env home_unit Map.empty offset_file mb_phase maybe_buf
+#endif
+    else return not_found
   | otherwise = error "FIXME"
   where
-#if !MIN_VERSION_ghc(10,1,0)
-      old_summary_map = Map.empty
-#endif
       GHC.Target {targetId, targetContents = maybe_buf, targetUnitId = uid} = target
       home_unit = ue_unitHomeUnit uid (hsc_unit_env hsc_env)
       dflags = homeUnitEnv_dflags (ue_findHomeUnitEnv uid (hsc_unit_env hsc_env))
@@ -728,9 +749,13 @@ addWay' w dflags0 =
        dflags1 = dflags0 { targetWays_ = addWay w (targetWays_ dflags0) }
        dflags2 = foldr GHC.setGeneralFlag' dflags1
                        (wayGeneralFlags platform w)
+#if MIN_VERSION_ghc(10,1,0)
+   in dflags2
+#else
        dflags3 = foldr GHC.unSetGeneralFlag' dflags2
                        (wayUnsetGeneralFlags platform w)
    in dflags3
+#endif
 
 -- | See Note [ UniqSupply is process global ]
 initUniqSupplyIO :: IO ()

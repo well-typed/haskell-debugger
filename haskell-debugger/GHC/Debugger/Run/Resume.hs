@@ -10,6 +10,9 @@ import GHC.Debugger.Interface.Messages
 import GHC.Driver.Monad
 import GHC.Driver.Env
 import GHC.ByteCode.Breakpoints
+#if MIN_VERSION_ghc(10,1,0)
+import GHC.Runtime.Context (ic_resume)
+#endif
 import GHC.Runtime.Debugger.Breakpoints
 import Data.Maybe
 import GHC.Types.SrcLoc
@@ -56,6 +59,12 @@ resumeExec a b _resume = do
 
 #ifdef GHC_HAS_MULTITHREADED_DBG
   v <- GHC.resumeExec a MultiThreadedBreaks b _resume
+#elif MIN_VERSION_ghc(10,1,0)
+  -- GHC does not pop the 'Resume' off 'ic_resume' any more. The stopped threads
+  -- are in 'threadResumeMap' and nothing reads 'ic_resume', so drop all of it.
+  -- Otherwise it keeps every old 'Resume' and its heap objects alive.
+  modifySession $ \env -> env{ hsc_IC = (hsc_IC env){ ic_resume = [] } }
+  v <- GHC.resumeExec a b _resume
 #else
   v <- GHC.resumeExec a b
 #endif

@@ -22,7 +22,7 @@ import System.IO
   , BufferMode(..)
   , Handle
 
-  , IOMode(ReadWriteMode)
+  , IOMode(..)
   )
 import qualified Data.Text as T
 import qualified Data.Text.IO as T
@@ -116,8 +116,13 @@ main = handleSigTermTopLevel $ do
         l <- mainLogger hdbOpts.verbosity stdout
         runInTerminalHdbProxy (contramap RunProxyClientLog l) port `onConnectionError` throwIO NoHostServer
     HdbExternalInterpreter{writeFd, readFd} -> labelEIMain $ flip withStubbornAsync wait $ do
+#if MIN_VERSION_ghc(10,1,0)
+      inh  <- GHCi.readGhcHandle ReadMode (show readFd)
+      outh <- GHCi.readGhcHandle WriteMode (show writeFd)
+#else
       inh  <- GHCi.readGhcHandle (show readFd)
       outh <- GHCi.readGhcHandle (show writeFd)
+#endif
       runExternalInterpreterServer inh outh hdbOpts.verbosity
     HdbExternalInterpreterPort{port} -> labelEIMain $ flip withStubbornAsync wait $ handleNoHostServer $ do
       pid <- getCurrentPid

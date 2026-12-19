@@ -74,7 +74,9 @@ import Data.Bifunctor
 import GHC.Debugger.Monad.Type
 import GHC.Debugger.Monad.Load
 import GHCi.Message
+#if !MIN_VERSION_ghc(10,1,0)
 import Data.Binary.Get
+#endif
 import qualified Data.Text as T
 import Data.IORef
 import GHC.Utils.Panic (panic)
@@ -446,6 +448,9 @@ cleanupInterp l mode = do
       MC.mask $ \restore -> modifyMVar mstate $ \state -> do
         case state of
           InterpPending    -> pure (state,True) -- already stopped
+#if MIN_VERSION_ghc(10,1,0)
+          InterpStopped{}  -> pure (state,True)
+#endif
           InterpRunning i  -> (`MC.onException` finalTry i) $ do
             tryStoppingExtInterp restore i $
              -- a second interrupt has a chance to reset main loop even with stubborn debuggee,
@@ -472,6 +477,10 @@ cleanupInterp l mode = do
             let isPipeClosedError (fromException -> Just e)
                   = isEOFError e || isResourceVanishedError e
                   -- any other IOError to include?
+#if MIN_VERSION_ghc(10,1,0)
+                isPipeClosedError (fromException -> Just (_ :: PipeClosedException))
+                  = True
+#endif
                 isPipeClosedError _ = False
 
             let
@@ -487,9 +496,17 @@ cleanupInterp l mode = do
                       l <& DebuggerSessionLog Debug (T.pack $ displayExceptionWithInfo x)
                       keepGoing
 
+            let pipe = i.instProcess.interpPipe
+
+#if MIN_VERSION_ghc(10,1,0)
+            -- The interpreter replies to Shutdown before it closes its pipe. We
+            -- give it 1s to reply, otherwise we escalate.
+            handlePipeException (timeout 1_000_000 (restore $ remoteCall pipe Shutdown pure <* closePipe pipe)) $ \case
+             Nothing -> keepGoing
+             Just () -> success
+#else
             -- However, we do use writePipe/readPipe directly, to avoid parsing
             -- errors and the exception handling in sendMessage.
-            let pipe = i.instProcess.interpPipe
 
             -- We `writePipe` rather than `sendMessage` to avoid the exception
             -- handling logic in the latter.
@@ -509,6 +526,7 @@ cleanupInterp l mode = do
                 -- I don't believe this ever happens, but it would be a success.
                 l <& DebuggerSessionLog Debug (T.pack $ "cleanupInterp: Read bytes: " ++ show bs)
                 success
+#endif
 
 killProcess' :: ProcessHandle -> IO ()
 #ifdef MIN_VERSION_unix

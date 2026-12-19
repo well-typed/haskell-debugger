@@ -25,8 +25,7 @@ import Control.Monad.Reader
 import Data.IORef
 import GHC.Conc.Sync
 
-#ifdef GHC_HAS_MULTITHREADED_DBG
-#else
+#if !MIN_VERSION_ghc(10,1,0)
 import GHC.Runtime.Heap.Inspect
 import GHCi.Message
 #endif
@@ -52,7 +51,7 @@ import qualified GHC.Debugger.Runtime.Eval.RemoteExpr.Builtin as Remote
 
 import qualified GHC.Debugger.Runtime.Interpreter as Debuggee
 
-#ifdef GHC_HAS_MULTITHREADED_DBG
+#if MIN_VERSION_ghc(10,1,0)
 -- Shim to keep rest of codebase as is despite resumeContext now being just ForeignRef ThreadId
 getRemoteThreadIdFromRemoteContext :: ForeignRef ThreadId -> Debugger RemoteThreadId
 getRemoteThreadIdFromRemoteContext = getRemoteThreadId

@@ -88,6 +88,14 @@ runDbgInterpCmd = \case
     mapM mkRemoteRef =<< Internal.unpackStackFields flds mixs
 
 
+-- | The references to debuggee values in the reply to a 'DbgInterpCmd'.
+replyRefs :: DbgInterpCmd a -> a -> [HValueRef]
+replyRefs cmd reply = case cmd of
+  ListThreads            -> map (castRemoteRef . threadInfoRef) reply
+  DecodeThreadStack{}    -> [ castRemoteRef args | StackFrameBreakpointInfo _ (DbgStackFrameBCOArgs (NoShow args) _) <- reply ]
+  CollectExceptionInfo{} -> []
+  UnpackStackFields{}    -> reply
+
 -- | Run a serialized custom 'DbgInterpCmd'. This is used in conjunction with
 -- 'servWithCustom' to handle custom messages sent to the external interpreter.
 dbgInterpCmdHandler :: Word8 -> BS.ByteString -> IO (Maybe BS.ByteString)

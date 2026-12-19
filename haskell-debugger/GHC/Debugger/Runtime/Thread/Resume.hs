@@ -72,8 +72,8 @@ getResumeThreadId = getRemoteThreadIdFromRemoteContext . resumeContext
 -- Either that, or copy all the code over which returns the ExecBreak and
 -- modify it (ie copy `handleRunStatus`).
 execBreakResume :: ExecResult -> Debugger Resume
-#ifdef GHC_HAS_MULTITHREADED_DBG
-execBreakResume ExecBreak{breakResume} = pure breakResume
+#if MIN_VERSION_ghc(10,1,0)
+execBreakResume ExecBreak{breakResume = r} = pure r
 #else
 execBreakResume ExecBreak{} =
   getResumeContext >>= \case

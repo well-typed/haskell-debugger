@@ -148,7 +148,11 @@ findDebugViewInstance needle_ty = do
         !debugValue_fval  <- compileAndLoadMthd debugValueME  debugValueWrapperMT
         !debugFields_fval <- compileAndLoadMthd debugFieldsME debugFieldsWrapperMT
 
-        let eval_opts = initEvalOpts (hsc_dflags hsc_env) EvalStepNone
+        let eval_opts = (initEvalOpts (hsc_dflags hsc_env) EvalStepNone)
+#if MIN_VERSION_ghc(10,1,0)
+              -- Leave the breakpoints that other threads hit to the debuggee.
+              { readAllBreaks = False }
+#endif
             interp    = hscInterp hsc_env
 
             -- If we hit a breakpoint while evaluating this, just keep going.

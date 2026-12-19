@@ -1,0 +1,54 @@
+# The GHC nightly that CI uses, as a ghcup channel. GHC's own channel has had no
+# new nightlies since 2026-11-21, although GHC still builds them:
+# https://gitlab.haskell.org/ghc/ghcup-metadata/-/raw/updates/ghcup-nightlies-0.0.7.yaml
+# When it has them again, use it in debugger.yaml and remove this file.
+#
+# Copied from the artifact metadata_test.yaml of the GHC job
+# https://gitlab.haskell.org/ghc/ghc/-/jobs/2761858 (only the platforms of our
+# CI). GHC deletes the files below on 2027-02-13.
+ghcupDownloads:
+  GHC:
+    10.1.20261217:
+      viArch:
+        A_64:
+          Darwin:
+            unknown_versioning:
+              dlHash: 83967d72a177117bbd2cecf1fd53ccb794f6f489c92a4814db425e5de481edd8
+              dlOutput: ghc-10.1.20261217-x86_64-darwin.tar.xz
+              dlSubdir: ghc-10.1.20261217-x86_64-apple-darwin
+              dlUri: https://gitlab.haskell.org/api/v4/projects/1/jobs/2761760/artifacts/ghc-x86_64-darwin-validate.tar.xz
+          Linux_Ubuntu:
+            ( < 24  ):
+              dlHash: 39d7d1881411c5772a5a1f62bc596d2f40c35a3b8a5806f6b02f78a9f87d4107
+              dlOutput: ghc-10.1.20261217-x86_64-linux-ubuntu22_04.tar.xz
+              dlSubdir: ghc-10.1.20261217-x86_64-unknown-linux
+              dlUri: https://gitlab.haskell.org/api/v4/projects/1/jobs/2761790/artifacts/ghc-x86_64-linux-ubuntu22_04-validate.tar.xz
+            ( >= 24 ):
+              dlHash: a689021e48b4ca24080c39865b87d54a2a52fb480c6ee264aef3314f90e2084c
+              dlOutput: ghc-10.1.20261217-x86_64-linux-ubuntu24_04.tar.xz
+              dlSubdir: ghc-10.1.20261217-x86_64-unknown-linux
+              dlUri: https://gitlab.haskell.org/api/v4/projects/1/jobs/2761792/artifacts/ghc-x86_64-linux-ubuntu24_04-validate.tar.xz
+          Linux_UnknownLinux:
+            unknown_versioning:
+              dlHash: 868b582668bcba7bd0bec5224079e835b058cdbe4fcb116f4cd30cd269ba65a8
+              dlOutput: ghc-10.1.20261217-x86_64-linux-rocky8.tar.xz
+              dlSubdir: ghc-10.1.20261217-x86_64-unknown-linux
+              dlUri: https://gitlab.haskell.org/api/v4/projects/1/jobs/2761789/artifacts/ghc-x86_64-linux-rocky8-validate.tar.xz
+        A_ARM64:
+          Darwin:
+            unknown_versioning:
+              dlHash: f7b43b08f851d31b2ce9566f558059371415ad141324b42b001a5f472c6cf173
+              dlOutput: ghc-10.1.20261217-aarch64-darwin.tar.xz
+              dlSubdir: ghc-10.1.20261217-aarch64-apple-darwin
+              dlUri: https://gitlab.haskell.org/api/v4/projects/1/jobs/2761748/artifacts/ghc-aarch64-darwin-validate.tar.xz
+          Linux_UnknownLinux:
+            unknown_versioning:
+              dlHash: aad4cca486073f1857cbe5208bb281cdbce890b2d026d0cfec1eab1de6816701
+              dlOutput: ghc-10.1.20261217-aarch64-linux-deb11.tar.xz
+              dlSubdir: ghc-10.1.20261217-aarch64-unknown-linux
+              dlUri: https://gitlab.haskell.org/api/v4/projects/1/jobs/2761750/artifacts/ghc-aarch64-linux-deb11-validate.tar.xz
+      viChangeLog: https://gitlab.haskell.org
+      viReleaseDay: '2026-12-19'
+      viTags:
+      - LatestNightly
+toolRequirements: {}

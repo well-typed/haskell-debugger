@@ -105,6 +105,9 @@ getThreads = do
             Just "Ext. Interpreter Server" -> False
             Just "main of Ext. Interpreter Server" -> False
             Just (take 9 -> "IOManager")   -> False
+            -- since GHC 10.1
+            Just (take 10 -> "GHCi pipe ") -> False
+            Just "GHCi server canceller"   -> False
             _ -> True
         ]
 

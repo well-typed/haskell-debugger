@@ -20,6 +20,9 @@ import Control.Monad
 import Control.Monad.Catch as MC
 import Control.Monad.IO.Class
 import Data.Function
+#if MIN_VERSION_ghc(10,1,0)
+import qualified Data.Map as Map
+#endif
 import Data.Maybe
 import qualified Data.Set as Set
 import Data.Version (makeVersion)
@@ -175,15 +178,22 @@ doDownsweep :: GhcMonad m
             -> m ModuleGraph -- ^ Module graph constructed from current set targets
 doDownsweep reuse_mg = do
   hsc_env <- getSession
-  let msg = batchMultiMsg
   (errs_base, mod_graph) <- liftIO $
-    downsweep
-      hsc_env mkUnknownDiagnostic (Just msg)
-      (maybe [] mgModSummaries reuse_mg)
 #if MIN_VERSION_ghc(10,1,0)
-      reuse_mg
-#endif
+    -- The new graph extends the cached one: GHC keeps the cached nodes.
+    let cache = case reuse_mg of
+          Nothing -> emptyDownsweepCache
+          Just mg -> CachedDownsweepResult
+            { cdr_summaries = modSummaryReuseMap (mgModSummaries mg)
+            , cdr_nodes = Map.fromList [ (mkNodeKey n, n) | n <- mg_mss mg ]
+            }
+    in downsweep hsc_env cache [] False
+#else
+    downsweep
+      hsc_env mkUnknownDiagnostic (Just batchMultiMsg)
+      (maybe [] mgModSummaries reuse_mg)
       [] False
+#endif
   when (not $ null errs_base) $ do
     -- Print the errors to the user, rather than just throwing. When using DAP,
     -- outputting to the logger the error is what displays it in the "Debug
@@ -227,7 +237,7 @@ loadInMemoryModules l uid ts = do
 #else
         = mkModuleGraph $ mg_mss dvc_mod_graph ++ mg_mss mod_graph
 #endif
-  modifySession $ GHC.setModuleGraph new_mod_graph
+  modifySession $ setSessionModuleGraph new_mod_graph
 
   restore_logger <- GHC.getLogger
   dflags <- getSessionDynFlags
@@ -266,9 +276,9 @@ loadScriptModule fp = do
   -- REPL. Resolving the imports would need the script unit's sources on disk.
   let node = ModuleNode [ mkNormalEdge (mkNodeKey n) | n@ModuleNode{} <- mg_mss mod_graph ]
                         (ModuleNodeCompile ms)
-  modifySession $ GHC.setModuleGraph $ mkModuleGraph (node : mg_mss mod_graph)
+  modifySession $ setSessionModuleGraph $ mkModuleGraph (node : mg_mss mod_graph)
   compileModuleWithDepsInHpt tgt >>= mapM_ (\e -> do
-    modifySession $ GHC.setModuleGraph mod_graph
+    modifySession $ setSessionModuleGraph mod_graph
     throwM e)
   ctx <- getContext
   setContext (IIDecl (simpleImportDecl modName) : ctx)
