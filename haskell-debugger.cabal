@@ -25,7 +25,7 @@ description:        This package provides a standalone executable
 license:            BSD-3-Clause
 license-file:       LICENSE
 author:             Rodrigo Mesquita
-maintainer:         rodrigo@well-typed.com
+maintainer:         rodrigo@well-typed.com, andrea@well-typed.com, hannes@well-typed.com
 -- copyright:
 category:           Development
 build-type:         Simple
