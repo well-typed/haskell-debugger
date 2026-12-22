@@ -55,11 +55,13 @@ commandStepOut = do
 --------------------------------------------------------------------------------
 
 -- | See "Lifetime of Objects References" in DAP specification.
+--
+-- Breakpoint ids are not object references: they stay valid until the
+-- breakpoint is removed, so 'breakpointMap' is kept.
 resetObjectReferences :: DebugAdaptor ()
 resetObjectReferences = do
   updateDebugSession $ \s ->
     s { stackFrameMap = mempty
-      , breakpointMap = mempty
       , variablesMap  = mempty
       }
 
