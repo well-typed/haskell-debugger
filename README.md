@@ -186,6 +186,9 @@ built-in version in memory.
 
 # Talks
 
+### ZuriHac 2026: Evolving the Haskell Debugger
+[![Rodrigo Mesquita - Evolving the Haskell Debugger](https://img.youtube.com/vi/TCohAv2weMo/0.jpg)](https://youtu.be/TCohAv2weMo)
+
 ### MuniHac 2025: A modern step-through debugger for Haskell
 [![MuniHac 2025 - Friday, September 12th - Rodrigo Mesquita: A modern step-through debugger for Haskell](https://img.youtube.com/vi/urYtE15ryA0/0.jpg)](https://youtu.be/urYtE15ryA0)
 
