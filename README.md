@@ -25,6 +25,13 @@ Since `hdb` implements the [Debug Adapter Protocol
 debugging with tools such as vim, neovim, or emacs -- as long as a DAP client is
 installed and the `launch` arguments for `hdb` configured.
 
+| Editor | Description |
+|--------|-------------|
+| VSCode | Install the [Haskell Debugger VSCode extension](https://marketplace.visualstudio.com/items?itemName=Well-Typed.haskell-debugger-extension), select the debugger tab, and click the "Create launch.json" button followed by the green "Run" button. |
+| Nvim   | Install the [`nvim-dap`](https://codeberg.org/mfussenegger/nvim-dap) plugin and [configure it accordingly](https://codeberg.org/mfussenegger/nvim-dap/wiki/Debug-Adapter-installation#haskell-hdb) |
+| Zed    | Install the [Haskell Zed extension](https://zed.dev/extensions/haskell), which comes with support for `hdb` |
+| Emacs  | Install and configure a DAP client plugin. Do submit the instructions in a PR |
+
 To run the debugger, the same version of GHC which compiled it needs to be in
 PATH. Make sure the DAP client knows this. For instance, to launch VSCode with a specific GHC use:
 ```
