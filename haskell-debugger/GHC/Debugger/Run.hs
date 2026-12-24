@@ -125,7 +125,7 @@ debugExecution entryFile entry args = do
     findUnitIdOfEntryFile :: GhcMonad m => AbsFilePath -> m GHC.ModuleNodeInfo
     findUnitIdOfEntryFile afp = do
       modSums <- getAllLoadedModulesWithPaths
-      case find ((== unAbs afp) . unAbs . fst) modSums of
+      case find ((== afp) . fst) modSums of
         Nothing -> do
           let norms = map fst modSums
           error $ "findUnitIdOfEntryFile: no unit id found for: " ++ unAbs afp ++ "\nCandidates were:\n" ++ unlines (map show norms)

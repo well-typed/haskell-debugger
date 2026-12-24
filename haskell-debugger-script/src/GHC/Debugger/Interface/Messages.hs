@@ -19,7 +19,7 @@ import GHCi.RemoteTypes (ForeignRef, RemoteRef)
 
 import Data.Binary (Binary(..))
 import qualified GHC.Stack as Stack
-import System.FilePath (isAbsolute, (</>), normalise)
+import System.FilePath (isAbsolute, joinDrive, joinPath, normalise, splitDirectories, splitDrive, (</>))
 import Control.Exception (assert)
 import qualified GHC.Exts.Heap.Closures as Heap
 import GHC.Generics
@@ -43,6 +43,8 @@ At the time of writing (25/07/2026), we handle paths from:
 - GHC: relative to getCurrentDirectory.
 - DAP: relative to projectRoot.
 - HIE: relative to projectRoot/workingDir, these are made absolute when creating DynFlags.
+
+`..` is resolved, so paths can be compared with `==`. Symbolic links are not resolved.
 -}
 
 -- | See Note [Paths should be made absolute at the source]
@@ -50,7 +52,14 @@ newtype AbsFilePath = MkAbsFilePath {unAbs :: FilePath}
   deriving newtype (Eq,Show)
 
 mkAbsolute :: FilePath -> AbsFilePath
-mkAbsolute fp = assert (null fp || isAbsolute fp) $ MkAbsFilePath fp
+mkAbsolute "" = MkAbsFilePath ""
+mkAbsolute fp = assert (isAbsolute fp) $
+  MkAbsFilePath $ joinDrive (normalise drive) $ joinPath $ reverse $ foldl' resolveDots [] $ splitDirectories path
+  where
+    (drive, path) = splitDrive fp
+    resolveDots parents "."  = parents
+    resolveDots parents ".." = drop 1 parents
+    resolveDots parents dir  = dir : parents
 
 -- | Decoding goes through 'mkAbsolute', to check paths are still absolute.
 instance Binary AbsFilePath where
@@ -58,7 +67,7 @@ instance Binary AbsFilePath where
   get = mkAbsolute <$> get
 
 (/>) :: AbsFilePath -> FilePath -> AbsFilePath
-MkAbsFilePath fp /> fp' = MkAbsFilePath $ normalise $ fp </> fp'
+MkAbsFilePath fp /> fp' = mkAbsolute $ fp </> fp'
 
 
 --------------------------------------------------------------------------------
