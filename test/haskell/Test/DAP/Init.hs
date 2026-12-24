@@ -21,6 +21,7 @@ import qualified System.Process as P
 ----------------------------------------------------------------------------
 import GHC.Debugger.Utils (silenceEOF)
 import           Test.DAP.Messages
+import Control.Concurrent.MVar (newMVar, withMVar)
 import Control.Concurrent.STM
 import Control.Concurrent.Async
 import Control.Monad.Reader
@@ -50,6 +51,8 @@ data TestDAPServer = TestDAPServer
   , testDAPServerOutput :: String
   , testDAPServerTestDir :: FilePath
   , testDAPServerPaths :: (String,String)
+  , testDAPServerClientLog :: LogAction IO T.Text
+    -- ^ Log for all the test clients of this server
   }
 
 -- | Launch an @hdb server@ for tests on a random local port and capture stdout.
@@ -75,6 +78,11 @@ startTestDAPServer testDir flags = do
   pid <- fromMaybe 0 <$> P.getPid p
   writeFile (nameTemplate <.> "pid") (show pid)
 
+  -- Clients of one server can run in parallel and write to the same file.
+  clientLogLock <- newMVar ()
+  let clientLog = LogAction $ \msg -> withMVar clientLogLock $ \() ->
+        T.appendFile (testDir </> "test_client" <.> "out") msg
+
   let flushServerOutput = unlines
         [ ""
         , "--- SERVER OUTPUT ---"
@@ -90,6 +98,7 @@ startTestDAPServer testDir flags = do
         P.cleanupProcess (Just hin, Just hout, Just herr, p)
     , testDAPServerPaths = (nameTemplate <.> "out", nameTemplate <.> "err")
     , testDAPServerTestDir = testDir
+    , testDAPServerClientLog = clientLog
     }
 
 -- | Prefer this to startTestDAPServer
@@ -169,7 +178,7 @@ withTestDAPServerClientWith clientSupportsRunInTerminal clientHandleNoSuccess se
         clientFullOutput           <- newTVarIO []
         clientConnectionClosed     <- newTVarIO False
         let ctx = TestDAPClientContext{..}
-        let logger = LogAction $ T.appendFile (testDAPServerTestDir server </> "test_client" <.> "out")
+        let logger = testDAPServerClientLog server
         -- The drainer thread can correctly return early if the connection is
         -- closed.
         --
