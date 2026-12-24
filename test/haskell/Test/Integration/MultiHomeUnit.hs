@@ -9,6 +9,7 @@ import qualified Data.Text as T
 import Test.DAP
 import Test.Tasty
 import Test.Tasty.HUnit
+import System.Directory (createDirectoryLink, renameDirectory)
 import System.FilePath ((</>))
 #ifdef mingw32_HOST_OS
 import Test.Tasty.ExpectedFailure
@@ -29,6 +30,8 @@ multiHomeUnitTests =
     ] ++
     [ testCase "should stop at break-point in a package outside the project root (#422)" $ outsideProjectRootBP "T422"
     , testCase "should run an entry file given with .. in its path (#422)" $ dotdotEntryFile "T422"
+    , testCase "should stop at break-point when the project root is a symlink" $ symlinkedRootBP "cabal-mhu1"
+    , testCase "should stop at break-point in a source folder that is a symlink" $ symlinkedSourceDirBP "cabal-mhu1"
     ]
 
 withCommonSetup :: (FilePath -> TestDAP ()) -> String -> Assertion
@@ -69,6 +72,20 @@ outsideProjectRootBP = withCommonSetup $ \test_dir -> do
 dotdotEntryFile :: String -> Assertion
 dotdotEntryFile = withCommonSetup $ \test_dir ->
   runToEnd $ mkLaunchConfig (test_dir </> "proj") "../proj/app/Main.hs"
+
+symlinkedRootBP :: String -> Assertion
+symlinkedRootBP = withCommonSetup $ \test_dir -> do
+  let root = test_dir </> "link"
+  liftIO $ createDirectoryLink "." root
+  stopsAt (mkLaunchConfig root "bar/app/Main.hs") (root </> "foo/src/Foo.hs") 6
+
+-- GHC keeps this symlink in the path
+symlinkedSourceDirBP :: String -> Assertion
+symlinkedSourceDirBP = withCommonSetup $ \test_dir -> do
+  liftIO $ do
+    renameDirectory (test_dir </> "foo/src") (test_dir </> "foo-src")
+    createDirectoryLink "../foo-src" (test_dir </> "foo/src")
+  stopsAt (mkLaunchConfig test_dir "bar/app/Main.hs") (test_dir </> "foo/src/Foo.hs") 6
 
 -- | Stop at the breakpoint, with the same path reported back
 stopsAt :: LaunchConfig -> FilePath -> Int -> TestDAP ()

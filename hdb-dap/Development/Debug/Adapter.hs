@@ -42,6 +42,11 @@ data DebugAdaptorState = DAS
       , entryPoint    :: String
       , entryArgs     :: [String]
       , projectRoot   :: AbsFilePath
+        -- ^ With symbolic links resolved
+      , fromClient    :: FilePath -> AbsFilePath
+        -- ^ Read a client path, moving it to 'projectRoot'
+      , toClient      :: AbsFilePath -> AbsFilePath
+        -- ^ Move a path back to the root the client gave
       , waitForDebuggee :: IO ()
         -- ^ Blocks until the debuggee is ready for @startExecution@.
       }
@@ -70,14 +75,11 @@ instance Exception DisconnectDAPClientCleanly
 -- * Utilities
 --------------------------------------------------------------------------------
 
--- | Transform the given file into a DAP 'Source'. The file may be modified:
---
---    * if the given filepath is absolute, it's returned unchanged
---    * if it is relative it's made absolute by prepending the current directory.
+-- | Transform the given file into a DAP 'Source'
 fileToSource :: AbsFilePath -> DebugAdaptor Source
 fileToSource file = do
-  let fullPath = unAbs file
-  return defaultSource{sourcePath = Just (T.pack fullPath)}
+  DAS{toClient} <- getDebugSession
+  return defaultSource{sourcePath = Just (T.pack (unAbs (toClient file)))}
 
 -- | Generate fresh Int identifier.
 getFreshId :: DebugAdaptor Int

@@ -32,6 +32,7 @@ import Control.Concurrent
 import Data.Aeson as Aeson
 import GHC.Generics
 import System.Directory
+import System.FilePath (makeRelative)
 import Data.Functor.Contravariant
 
 import Development.Debug.Adapter
@@ -116,7 +117,15 @@ initDebugger l0 mainScope servConf interpChoice
     Nothing -> throwError ("Missing \"entryFile\" key in debugger configuration", Nothing)
     Just ef -> pure ef
 
-  projectRoot <- liftIO $ mkAbsolute <$> maybe getCurrentDirectory makeAbsolute givenRoot
+  absGivenRoot <- liftIO $ maybe getCurrentDirectory makeAbsolute givenRoot
+  projectRoot <- liftIO $ mkAbsolute <$> canonicalizePath absGivenRoot
+  let clientRoot = mkAbsolute absGivenRoot
+      moveRoot old new file = new /> makeRelative (unAbs old) (unAbs file)
+      fromClient file = moveRoot clientRoot projectRoot (clientRoot /> file)
+      toClient file
+        | null (unAbs file) = file -- no location
+        | otherwise = moveRoot projectRoot clientRoot file
+      absEntryFile = fromClient entryFile
 
   sessionId <- liftIO $ maybe (T.show <$> UUID.nextRandom) (pure . T.pack) __sessionId
   let l = contramap (sessionId,) l0
@@ -141,7 +150,7 @@ initDebugger l0 mainScope servConf interpChoice
           | sev >= Info -> dapLogger <& renderSessionSetupLog msg
           | otherwise -> mempty
 
-  let debugRunnerConf = DebugRunnerConf (unAbs projectRoot) entryFile extraGhcArgs cradleFile
+  let debugRunnerConf = DebugRunnerConf (unAbs projectRoot) (unAbs absEntryFile) extraGhcArgs (unAbs . fromClient <$> cradleFile)
 
   liftIO (getDebugRunner servConf hieBiosLogger debugRunnerConf) >>= \case
     Left e              -> throwError (ErrorMessage (T.pack e), Nothing)
@@ -163,7 +172,6 @@ initDebugger l0 mainScope servConf interpChoice
           , supportsANSIHyperlinks = False -- VSCode does not support this
           , interpreterSettings = dapdInterpreterSettings dapd
           }
-        absEntryFile = projectRoot /> entryFile
         daState = DAS{entryFile=absEntryFile,waitForDebuggee = dapdWaitForDebuggee dapd,..}
         ld = contramap (ForwardingThreadLog . flip WithSeverity Debug) l
         thrds = [ \withAdaptor -> do
