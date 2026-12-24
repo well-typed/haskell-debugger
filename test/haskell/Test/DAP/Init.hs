@@ -79,9 +79,6 @@ startTestDAPServer testDir flags = do
   writeFile (nameTemplate <.> "pid") (show pid)
 
   -- Clients of one server can run in parallel and write to the same file.
-  -- GHC lets only one handle write to a file at a time, so a second
-  -- 'T.appendFile' at the same moment fails with "resource busy (file is
-  -- locked)". The lock makes the clients take turns.
   clientLogLock <- newMVar ()
   let clientLog = LogAction $ \msg -> withMVar clientLogLock $ \() ->
         T.appendFile (testDir </> "test_client" <.> "out") msg
