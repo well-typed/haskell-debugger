@@ -8,6 +8,8 @@
   behavior.
 * Fixed stepping getting slower with every step in a DAP session. The
   `threads` request kept every finished thread alive and inspected all of them.
+* Fixed breakpoints in packages outside the project root (`packages: ../lib`).
+* Fixed DAP breakpoints when the project root is a symbolic link.
 
 ## 0.15.0.0 -- 2026-11-23
 

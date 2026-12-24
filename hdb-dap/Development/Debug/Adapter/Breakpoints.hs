@@ -159,9 +159,9 @@ registerNewBreakpoint breakpoint = do
 -- TODO: Handles sourceReferences too
 fileFromSourcePath :: Source -> DebugAdaptor AbsFilePath
 fileFromSourcePath source = do
-  prjRoot <- projectRoot <$> getDebugSession
+  DAS{fromClient} <- getDebugSession
   let
     file = T.unpack $
             fromMaybe (error "sourceReference unsupported") $
               sourcePath source
-  return $ prjRoot /> file
+  return $ fromClient file
