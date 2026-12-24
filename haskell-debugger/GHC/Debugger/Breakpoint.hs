@@ -297,7 +297,7 @@ getModuleByPath path = do
   -- get all loaded modules every time as the loaded modules may have changed
   lms <- getAllLoadedModulesWithPaths
 
-  return $ case filter ((== unAbs path) . unAbs . fst) lms of
+  return $ case filter ((== path) . fst) lms of
     [x] -> Right (snd x)
     [] -> Left $ text "No module matched" <+> text (unAbs path) <> text "."
                $$ text "Loaded modules:"
