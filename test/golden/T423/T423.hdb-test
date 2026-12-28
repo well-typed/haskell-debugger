@@ -1,0 +1,6 @@
+#!/bin/sh
+
+# hdb doesn't hang when its stdout is closed while the debuggee is being compiled (#423).
+$HDB -v0 Main.hs < T423.hdb-stdin 2>/dev/null | { head -n 1 > /dev/null; exec 0<&-; touch closed; }
+echo "hdb exited"
+test -f waited && echo "Helper.hs compiled after stdout was closed"
