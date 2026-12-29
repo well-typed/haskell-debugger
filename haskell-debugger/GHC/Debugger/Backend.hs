@@ -54,6 +54,7 @@ debuggerThread l debugRunner runConf requests replies = do
               Debugger.logSDoc Logger.Error (text userm)
               Debugger.logSDoc Logger.Debug (text dbgm)
               liftIO $ putMVar replies (NonFatalError userm)
+              loop
             Left e ->
               -- don't loop in this case! just exit.
               liftIO $ putMVar replies (Aborted ("Aborted debugger thread: " ++ displayExceptionWithInfo e))
