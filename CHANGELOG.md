@@ -9,6 +9,7 @@
 * Fixed stepping getting slower with every step in a DAP session. The
   `threads` request kept every finished thread alive and inspected all of them.
 * Fixed breakpoints in packages outside the project root (`packages: ../lib`).
+* Fixed `hdb cli` hanging when its stdout is closed while it compiles (#423).
 
 ## 0.15.0.0 -- 2026-11-23
 

@@ -264,7 +264,7 @@ mainLogger :: Severity -> Handle -> IO (LogAction IO MainLog)
 mainLogger threshold h = do
   l <- handleLogger h
   let logGhcLog = defaultLogActionWithHandles h h
-  pure $ LogAction $ \case
+  pure $ LogAction $ Control.Exception.handle (\ (_ :: IOException) -> pure ()) . \case
     InteractiveLog (ISessionSetupLog sessionLog) -> logSessionLog l threshold sessionLog
     InteractiveLog (IDebuggerLog debuggerLog)    -> logDebuggerLog logGhcLog l threshold debuggerLog
     InteractiveLog (IScriptLog (DbgLog debuggerLog)) -> logDebuggerLog logGhcLog l threshold debuggerLog
