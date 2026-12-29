@@ -12,6 +12,8 @@
 * Fixed `hdb cli` hanging when its stdout is closed while it compiles (#423).
 * Fixed the debugger not answering any more commands after one fails with a
   non-fatal error (#441).
+* Fixed bug where a debuggee's `exitWith` `ExitCode` exception was reported as
+  an uncaught exception rather than as a successful/failed exit (#431).
 
 ## 0.15.0.0 -- 2026-11-23
 

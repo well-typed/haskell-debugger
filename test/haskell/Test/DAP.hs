@@ -123,11 +123,15 @@ handleRunInTerminal k = do
 
 -- | Launch a config, run to completion and assert the exit code.
 runToEnd :: LaunchConfig -> TestDAP ()
-runToEnd cfg = do
+runToEnd = runToExitCode 0
+
+-- | Launch a config, run to completion and assert the given exit code.
+runToExitCode :: Int -> LaunchConfig -> TestDAP ()
+runToExitCode code cfg = do
   _ <- sync $ launchWith cfg
   waitFiltering_ EventTy "initialized"
   _ <- sync configurationDone
-  waitForExitCode 0
+  waitForExitCode code
 
 --------------------------------------------------------------------------------
 -- ** Custom launch configs

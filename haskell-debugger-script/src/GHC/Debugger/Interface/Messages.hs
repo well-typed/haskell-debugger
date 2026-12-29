@@ -464,7 +464,10 @@ data Value = Value
   deriving stock (Generic)
   deriving anyclass (Binary)
 
-data DebuggeeException = DebuggeeException { val :: String, type_ :: String}
+data DebuggeeException
+  = DebuggeeException { val :: String, type_ :: String }
+  -- | The debuggee exited by throwing an 'System.Exit.ExitCode'
+  | DebuggeeExit { val :: String, type_ :: String, exitCode :: Int }
   deriving stock (Show, Generic)
   deriving anyclass (Binary)
 
