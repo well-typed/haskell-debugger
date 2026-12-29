@@ -3,6 +3,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
+{-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE RecordWildCards #-}
 {-# LANGUAGE ScopedTypeVariables #-}
@@ -16,9 +17,11 @@ module GHC.Debugger.Run.Handler
   ) where
 
 import GHC.Utils.Outputable
+import Control.Exception (fromException)
 import Control.Monad.IO.Class
 import Control.Monad.Reader
 import Data.IORef
+import System.Exit (ExitCode (..))
 
 import GHC (
   ExecResult (..),
@@ -44,7 +47,7 @@ handleExecResult :: GHC.ExecResult -> Debugger EvalResult
 handleExecResult = \case
     ExecComplete {execResult} -> do
       case execResult of
-        Left e -> return (EvalException (DebuggeeException (show e) "SomeException"))
+        Left e -> return (EvalException (debuggeeException e))
         Right [] -> return (EvalCompleted (Value "" "" Nothing NoVariables)) -- Evaluation completed without binding any result.
         Right (n:_ns) -> idToVarInfo n >>= \case
           Just VarInfo{varValue, varType, varRef} -> do
@@ -105,10 +108,15 @@ handleExecResult = \case
         EvalStopped{} -> error "impossible for doEval"
         EvalCompleted Value{ val, type_ } ->
           k val type_
-        EvalException DebuggeeException{ val } -> do
-          logSDoc Logger.Warning (evalFailedMsg val)
+        EvalException e -> do
+          logSDoc Logger.Warning (evalFailedMsg e.val)
           resume rt_id
         EvalAbortedWith e -> do
           logSDoc Logger.Warning (evalFailedMsg e)
           resume rt_id
+    debuggeeException e = case fromException e of
+      -- fromSerializableException does decode an ExitCode thrown on debuggee as an ExitCode exception.
+      Just ExitSuccess     -> DebuggeeExit (show e) "ExitCode" 0
+      Just (ExitFailure n) -> DebuggeeExit (show e) "ExitCode" n
+      Nothing              -> DebuggeeException (show e) "SomeException"
     resume rt_id = popResume rt_id >>= resumeExec GHC.RunToCompletion Nothing >>= handleExecResult

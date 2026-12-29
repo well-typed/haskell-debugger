@@ -114,6 +114,10 @@ handleEvalResult stepping er = case er of
     Output.console (T.pack $ "Evaluation returned: " ++ show v)
     sendTerminatedEvent defaultTerminatedEvent
     sendExitedEvent (ExitedEvent 0)
+  EvalException DebuggeeExit{exitCode} -> do
+    Output.console (T.pack $ "Evaluation exited with code " ++ show exitCode)
+    sendTerminatedEvent defaultTerminatedEvent
+    sendExitedEvent (ExitedEvent exitCode)
   EvalException e -> do
     Output.stderr (T.pack $ "Uncaught exception of type " ++ e.type_ ++ " was thrown!")
     Output.stderr (T.pack e.val)

@@ -46,6 +46,10 @@ basicTests =
              ]
         , testCase "debuggee idle testcase loads" debuggeeIdleTestSetupTest
         ]
+    , testGroup "Debuggee exit code is reported (#431)"
+        [ testCase "exitSuccess" $ debuggeeExitCodeTest 0
+        , testCase "exitWith (ExitFailure 3)" $ debuggeeExitCodeTest 3
+        ]
     , testCase "report error when projectRoot does not exist" reportErrorForMissingDirectory
     , testCase "throws exception when no more messages" throwsExceptionWhenNoMoreMessages
     ]
@@ -182,6 +186,14 @@ debuggeeIdleTestSetup test = do
       case x of
         Just a -> pure a
         Nothing -> assertFailure "Timeout after 30s"
+
+debuggeeExitCodeTest :: Int -> Assertion
+debuggeeExitCodeTest code =
+  withTestDAPServer "test/integration/T431" [] $ \test_dir server ->
+    withTestDAPServerClient server $ do
+      runToExitCode code (mkLaunchConfig test_dir "Main.hs") { lcEntryArgs = [show code] }
+      assertNotFullOutput "Uncaught exception"
+      disconnect
 
 reportErrorForMissingDirectory :: IO ()
 reportErrorForMissingDirectory = do
