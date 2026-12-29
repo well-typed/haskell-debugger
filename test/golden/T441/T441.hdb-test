@@ -1,0 +1,4 @@
+#!/bin/sh
+
+# The debugger keeps answering commands after one of them fails with a `NonFatalError` (#441).
+$HDB -v0 Main.hs < T441.hdb-stdin 2>&1 | grep -v '] Compiling'
