@@ -36,6 +36,10 @@ data DebugAdaptorState = DAS
       , syncResponses :: MVar D.Response
       , nextFreshId   :: !Int
       , breakpointMap :: Map.Map GHC.InternalBreakpointId BreakpointSet
+      , breakpointGroups :: Map.Map BreakpointGroup BreakpointSet
+        -- ^ The DAP breakpoint ids that the last request for each group
+        -- registered, so that the next request for the same group can
+        -- remove them from 'breakpointMap'.
       , stackFrameMap :: IM.IntMap StackFrameIx
       , variablesMap  :: IM.IntMap VariablesIx
       , entryFile     :: AbsFilePath
@@ -48,6 +52,14 @@ data DebugAdaptorState = DAS
 
 type BreakpointId = Int
 type BreakpointSet = IS.IntSet
+
+-- | The breakpoints that one request replaces: a @setBreakpoints@ request
+-- replaces all breakpoints of one file, and a @setFunctionBreakpoints@
+-- request replaces all function breakpoints.
+data BreakpointGroup
+  = FileBreakpoints FilePath
+  | FunctionBreakpoints
+  deriving (Eq, Ord)
 
 data StackFrameIx = StackFrameIx D.RemoteThreadId Int{-stack frame ix-}
   deriving (Eq, Ord)

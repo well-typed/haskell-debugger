@@ -150,6 +150,7 @@ initDebugger l0 mainScope servConf interpChoice
       let
         nextFreshId = 0
         breakpointMap = mempty
+        breakpointGroups = mempty
         stackFrameMap = mempty
         variablesMap  = mempty
 

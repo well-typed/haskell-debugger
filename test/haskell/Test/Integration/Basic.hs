@@ -8,7 +8,8 @@ module Test.Integration.Basic (basicTests) where
 import qualified Control.Monad.Catch as MC
 import Control.Monad.Reader
 import qualified Data.List as List
-import Data.Aeson (Value)
+import Data.Aeson (Value, withObject, (.:))
+import Data.Aeson.Types (parseMaybe)
 import Data.Either (isLeft)
 import System.FilePath
 import System.Timeout
@@ -46,6 +47,10 @@ basicTests =
              ]
         , testCase "debuggee idle testcase loads" debuggeeIdleTestSetupTest
         ]
+    , testGroup "Breakpoint ids in stopped events (issue #428)"
+        [ testCase "a stop after a resume reports the breakpoint id" hitBreakpointIdsAfterResume
+        , testCase "a breakpoint that is set again reports only its new id" hitBreakpointIdsAfterReset
+        ]
     , testCase "report error when projectRoot does not exist" reportErrorForMissingDirectory
     , testCase "throws exception when no more messages" throwsExceptionWhenNoMoreMessages
     ]
@@ -72,6 +77,60 @@ basicForConfig name projectRoot entryFile =
         withTestDAPServerClient server $ do
           let cfg = (mkLaunchConfig test_dir entryFile) { lcEntryArgs = ["some", "args"] }
           k cfg
+
+hitBreakpointIdsAfterResume :: Assertion
+hitBreakpointIdsAfterResume =
+  withTestDAPServer "test/integration/T370" [] $ \test_dir server ->
+    withTestDAPServerClient server $ do
+      bid <- launchWithLoopBreakpoint test_dir
+      thread <- assertHitBreakpointIds [bid]
+      continueThread thread
+      _ <- assertHitBreakpointIds [bid]
+      disconnect
+
+hitBreakpointIdsAfterReset :: Assertion
+hitBreakpointIdsAfterReset =
+  withTestDAPServer "test/integration/T370" [] $ \test_dir server ->
+    withTestDAPServerClient server $ do
+      old <- launchWithLoopBreakpoint test_dir
+      thread <- assertHitBreakpointIds [old]
+      new <- setLoopBreakpoint test_dir
+      liftIO $ assertBool "setting the breakpoint again gives a new id" (new /= old)
+      continueThread thread
+      _ <- assertHitBreakpointIds [new]
+      disconnect
+
+-- | Launch T370b, which stops at line 6 in every iteration, with a
+-- breakpoint there. Returns the id of the breakpoint.
+launchWithLoopBreakpoint :: FilePath -> TestDAP Int
+launchWithLoopBreakpoint test_dir = do
+  _ <- sync $ launchWith (mkLaunchConfig test_dir "T370b.hs")
+  waitFiltering_ EventTy "initialized"
+  bid <- setLoopBreakpoint test_dir
+  _ <- sync configurationDone
+  pure bid
+
+-- | Set the breakpoint at line 6 of T370b, and return its id.
+setLoopBreakpoint :: FilePath -> TestDAP Int
+setLoopBreakpoint test_dir = do
+  Response{responseBody = Just body} <- sync $ setLineBreakpoints test_dir "T370b.hs" [6]
+  case parseMaybe breakpointIds body of
+    Just [bid] -> pure bid
+    other -> liftIO $ assertFailure ("expected one breakpoint id, got " ++ show other)
+  where
+    breakpointIds = withObject "setBreakpoints body" $ \o -> do
+      bps <- o .: "breakpoints"
+      mapM (withObject "breakpoint" (.: "id")) bps
+
+-- | Wait for the next stop, check its breakpoint ids, and return its thread.
+-- The thread comes from the event itself: 'getCurrentActiveThread' may not
+-- be updated yet right after the event is read.
+assertHitBreakpointIds :: [Int] -> TestDAP Int
+assertHitBreakpointIds expected = do
+  Event{eventBody = Just stopped} <- waitFiltering EventTy "stopped"
+  liftIO $ assertEqual "hitBreakpointIds" expected (DAP.stoppedEventHitBreakpointIds stopped)
+  maybe (liftIO $ assertFailure "stopped event without a thread id") pure
+    (DAP.stoppedEventThreadId stopped)
 
 reportMissingEntryFile :: Assertion
 reportMissingEntryFile =
