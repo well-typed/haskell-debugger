@@ -1,0 +1,5 @@
+break Main.hs 5
+EvalStopped (Break _ t) <- run
+continue
+sendSync (DoEval (Just (t, 0)) "1")
+print "2"
