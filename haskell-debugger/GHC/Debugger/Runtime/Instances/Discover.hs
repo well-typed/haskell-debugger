@@ -14,28 +14,21 @@ module GHC.Debugger.Runtime.Instances.Discover
 
 import Data.IORef
 import Data.Function ((&))
-import Control.Exception
 import Control.Monad.Reader
 
 import GHC
 #if MIN_VERSION_ghc(10,1,0)
-import GHC.Builtin.KnownKeys (ioTyConKey)
 import GHC.Runtime.Eval.Types
-#else
-import GHC.Builtin.Names
 #endif
 import GHC.Core.TyCon
 import GHC.Core.Type
 import GHC.Core.Map.Type
-import GHC.Driver.Config
-import GHC.Driver.Env
 import GHC.Driver.Main
 import GHC.HsToCore.Expr
 import GHC.HsToCore.Monad
 import GHC.Plugins
 import GHC.Rename.Env
 import GHC.Rename.Expr
-import GHC.Runtime.Interpreter as Interp
 import GHC.Tc.Gen.Expr
 import GHC.Tc.Solver
 import GHC.Tc.Types.Evidence
@@ -43,11 +36,13 @@ import GHC.Tc.Utils.Env
 import GHC.Tc.Utils.Monad
 import GHC.Tc.Utils.TcType
 import GHC.Tc.Zonk.Type
-import GHCi.Message
+import GHCi.RemoteTypes
 
 import GHC.Debugger.Monad
 import GHC.Debugger.Session.Builtin
 import Colog.Core as Logger
+
+import GHC.Debugger.View.Class
 
 --------------------------------------------------------------------------------
 -- * The Cache-level interface for runtime 'DebugView' instances
@@ -85,17 +80,11 @@ emptyRuntimeInstancesCache = emptyTypeMap
 -- | A 'DebugView' instance wrapper to call on values on the (potentially
 -- foreign) interpreter heap
 data DebugViewInstance = DebugViewInstance
-  { -- | 'debugValueIOWrapper' for a specific instance
-    instDebugValue  :: ForeignHValue -> IO (Either SomeException ForeignHValue)
+  { -- | 'debugValue' debugger wrapper for a specific instance
+    instDebugValue  :: ForeignRef (HValue -> VarValue)
 
-    -- | 'debugFieldsIOWrapper' for a specific instance
-  , instDebugFields :: ForeignHValue -> IO (Either SomeException ForeignHValue)
-
-    -- | 'VarValueIO' type
-    -- todo: pointless to compute this every time... (both of them)
-  , varValueIOTy  :: Type
-    -- | 'VarFieldsIO' type
-  , varFieldsIOTy :: Type
+    -- | 'debugFields' debugger wrapper for a specific instance
+  , instDebugFields :: ForeignRef (HValue -> Program VarFields)
   }
 
 --------------------------------------------------------------------------------
@@ -124,54 +113,25 @@ findDebugViewInstance needle_ty = do
 
         -- Types used by DebugView.
         let lookupTyConName occ = greName <$> lookupTypeOccRn occ
-        varValueIOTy    <-  fmap mkTyConTy . tcLookupTyCon
-                        =<< lookupTyConName (mkOrig modl (mkTcOcc "VarValueIO"))
-        varFieldsIOTy   <-  fmap mkTyConTy . tcLookupTyCon
-                        =<< lookupTyConName (mkOrig modl (mkTcOcc "VarFieldsIO"))
-
-#if MIN_VERSION_ghc(10,1,0)
-        ioTyCon <- tcLookupKnownKeyTyCon ioTyConKey
-#else
-        ioTyCon <- tcLookupTyCon ioTyConName
-#endif
+        varValueTy  <-  fmap mkTyConTy . tcLookupTyCon
+                    =<< lookupTyConName (mkOrig modl (mkTcOcc "VarValue"))
+        varFieldsTy <-  fmap mkTyConTy . tcLookupTyCon
+                    =<< lookupTyConName (mkOrig modl (mkTcOcc "VarFields"))
+        programTyCn <-  tcLookupTyCon
+                    =<< lookupTyConName (mkOrig modl (mkTcOcc "Program"))
 
         -- Try to compile and load an expression for all methods of `DebugView`
         -- applied to the dictionary for the given Type (`needle_ty`)
-        let debugValueME  = nlHsVar $ mthdRdrName "debugValueIOWrapper"
-            debugFieldsME = nlHsVar $ mthdRdrName "debugFieldsIOWrapper"
-            debugValueWrapperMT =
-              mkVisFunTyMany needle_ty $
-                mkTyConApp ioTyCon [mkListTy varValueIOTy]
-            debugFieldsWrapperMT =
-              mkVisFunTyMany needle_ty $
-                mkTyConApp ioTyCon [mkListTy varFieldsIOTy]
-        !debugValue_fval  <- compileAndLoadMthd debugValueME  debugValueWrapperMT
-        !debugFields_fval <- compileAndLoadMthd debugFieldsME debugFieldsWrapperMT
-
-        let eval_opts = initEvalOpts (hsc_dflags hsc_env) EvalStepNone
-            interp    = hscInterp hsc_env
-
-            -- If we hit a breakpoint while evaluating this, just keep going.
-            handleStatus (EvalBreak _ _ resume_ctxt _) = do
-              resume_ctxt_fhv <- mkFinalizedHValue interp resume_ctxt
-              handleStatus =<< Interp.resumeStmt interp eval_opts resume_ctxt_fhv
-            -- When completed, return value
-            handleStatus (EvalComplete _ (EvalException e)) =
-              return (Left (fromSerializableException e))
-            handleStatus (EvalComplete _ (EvalSuccess [hval])) =
-              return (Right hval)
-            handleStatus (EvalComplete _ (EvalSuccess _)) =
-              return (Left (SomeException (userError "unexpected more than one value bound for evaluation of DebugView method")))
+        let debugValueME  = nlHsVar $ mthdRdrName "debugValue"
+            debugFieldsME = nlHsVar $ mthdRdrName "debugFields"
+            debugValueMT  = mkVisFunTyMany needle_ty varValueTy
+            debugFieldsMT = mkVisFunTyMany needle_ty (mkTyConApp programTyCn [varFieldsTy])
+        !debugValue_fval  <- compileAndLoadMthd debugValueME  debugValueMT
+        !debugFields_fval <- compileAndLoadMthd debugFieldsME debugFieldsMT
 
         return DebugViewInstance
-          { instDebugValue = \x_fval -> do
-              handleStatus =<< evalStmt interp eval_opts
-                (EvalThis debugValue_fval `EvalApp` EvalThis x_fval)
-          , instDebugFields = \x_fval -> do
-              handleStatus =<< evalStmt interp eval_opts
-                (EvalThis debugFields_fval `EvalApp` EvalThis x_fval)
-          , varValueIOTy
-          , varFieldsIOTy
+          { instDebugValue  = castForeignRef debugValue_fval
+          , instDebugFields = castForeignRef debugFields_fval
           }
 
       case res of

@@ -35,17 +35,6 @@ module GHC.Debugger.View.Class
   -- | These can make it easier to write your own custom instances.
   -- We also use them for the built-in custom instances.
   , BoringTy(..)
-
-  -- * The internals
-  --
-  -- | These are used by @haskell-debugger@ when invoking these instances at
-  -- runtime and reconstructing the result from the heap.
-  --
-  -- They should never be used by a user looking to write custom visualizations.
-  , VarValueIO(..)
-  , debugValueIOWrapper
-  , VarFieldsIO(..)
-  , debugFieldsIOWrapper
   )
   where
 
@@ -202,30 +191,3 @@ instance {-# OVERLAPPABLE #-} DebugView [a] where
       go n (x:xs) = ((show n, VarFieldValue x) :) <$>
                       (ifP (isThunk xs) (pure $ [("tail", VarFieldValue xs)])
                                         (go (n + 1) xs))
-
---------------------------------------------------------------------------------
--- * (Internal) Wrappers required to call `evalStmt` on methods more easily
---------------------------------------------------------------------------------
-
--- | Wrapper to make evaluating from debugger easier
-data VarValueIO = VarValueIO
-  { varValueIO :: Program (IO String)
-  , varExpandableIO :: Bool
-  }
-
-debugValueIOWrapper :: DebugView a => a -> IO [VarValueIO]
-debugValueIOWrapper x = case debugValue x of
-  VarValue str b ->
-    pure [VarValueIO (pure <$> str) b]
-
-newtype VarFieldsIO = VarFieldsIO
-  { varFieldsIO :: Program [(IO String, VarFieldValue)]
-  }
-
-debugFieldsIOWrapper :: DebugView a => a -> IO [VarFieldsIO]
-debugFieldsIOWrapper x = pure [VarFieldsIO (toVarFieldsIO <$> (debugFields x))]
-
-toVarFieldsIO :: VarFields -> [(IO String, VarFieldValue)]
-toVarFieldsIO x =
-  case x of
-    VarFields fls -> [ (pure fl_s, b) | (fl_s, b) <- fls]

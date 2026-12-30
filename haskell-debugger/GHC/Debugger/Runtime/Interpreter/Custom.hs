@@ -48,6 +48,8 @@ import qualified GHC.Exception.Backtrace.Experimental as Backtrace
 import qualified GHC.Debugger.Runtime.Internal as Internal
 import qualified GHC.Debugger.Runtime.FFIInspect as FFIInspect
 
+import GHC.Debugger.View.Class
+
 --------------------------------------------------------------------------------
 -- * Custom Commands
 --------------------------------------------------------------------------------
@@ -57,6 +59,8 @@ data DbgInterpCmd a where
   DecodeThreadStack :: RemoteRef ThreadId -> DbgInterpCmd [StackFrameInfo RemoteRef]
   CollectExceptionInfo :: RemoteRef SomeException -> DbgInterpCmd ExceptionInfo
   UnpackStackFields :: RemoteRef [StackField] -> Maybe [Int] -> DbgInterpCmd [RemoteRef HValue]
+  DebugViewValue  :: RemoteRef (HValue -> VarValue)          -> RemoteRef HValue -> DbgInterpCmd (NEEDS_TO_BE_NEW_TYPE_OR_PARAM_VarValue RemoteRef)
+  DebugViewFields :: RemoteRef (HValue -> Program VarFields) -> RemoteRef HValue -> DbgInterpCmd (NEEDS_TO_BE_NEW_TYPE_OR_PARAM_Program NEEDS_TO_BE_NEW_TYPE_OR_PARAM_VarFields)
 
 dbgInterpCmdTag :: Word8
 dbgInterpCmdTag = 0x25
@@ -87,6 +91,11 @@ runDbgInterpCmd = \case
   UnpackStackFields fldsRef mixs -> do
     flds <- localRef fldsRef
     mapM mkRemoteRef =<< Internal.unpackStackFields flds mixs
+  DebugViewValue  fref vref -> do
+    f <- localRef fref
+    v <- localRef vref
+    Internal.debugViewValue f v
+  DebugViewFields fref vref -> error "todo"
 
 
 -- | Run a serialized custom 'DbgInterpCmd'. This is used in conjunction with
@@ -271,6 +280,14 @@ instance Bin.Binary (Some Bin.Binary DbgInterpCmd) where
       Bin.put (3 :: Word8)
       Bin.put ref
       Bin.put mixs
+    DebugViewValue ref valRef -> do
+      Bin.put (4 :: Word8)
+      Bin.put ref
+      Bin.put valRef
+    DebugViewFields ref valRef -> do
+      Bin.put (5 :: Word8)
+      Bin.put ref
+      Bin.put valRef
 
   get = do
     (tag :: Word8) <- Bin.get
@@ -279,6 +296,8 @@ instance Bin.Binary (Some Bin.Binary DbgInterpCmd) where
       1 -> Some . DecodeThreadStack <$> Bin.get
       2 -> Some . CollectExceptionInfo <$> Bin.get
       3 -> Some <$> (UnpackStackFields <$> Bin.get <*> Bin.get)
+      4 -> Some <$> (DebugViewValue <$> Bin.get <*> Bin.get)
+      5 -> Some <$> (DebugViewFields <$> Bin.get <*> Bin.get)
       _ -> fail ("Unknown debugger thread command tag: " ++ show tag)
 
 instance Bin.Binary (ThreadInfo RemoteRef)
