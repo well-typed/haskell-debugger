@@ -1,0 +1,10 @@
+cabal-version:   3.14
+name:            debugview-error
+version:         0.1.0.0
+build-type:      Simple
+
+executable debugview-error
+    main-is:          Main.hs
+    build-depends:    base, haskell-debugger-view
+    hs-source-dirs:   .
+    default-language: Haskell2010

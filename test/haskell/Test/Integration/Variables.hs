@@ -11,7 +11,7 @@ import Test.Tasty.HUnit
 #ifdef mingw32_HOST_OS
 import Test.Tasty.ExpectedFailure
 #endif
-import DAP (Variable, variableValue, evaluateResponseResult)
+import DAP (Variable, variableName, variableValue, variableVariablesReference, evaluateResponseResult)
 import GHC.Debugger.Runtime.FFIInspect (stack_bco_frame_selftest)
 
 variableTests :: TestTree
@@ -40,6 +40,7 @@ variableTests =
       [ testCase "variables" someExceptionVariableTest
       , testCase "evaluate" someExceptionEvaluateTest
       ]
+    , testGroup "a debugView that errors doesn't crash the debugger" debugViewErrorTests
     , testGroup "variables from earlier stack frames (issue #160)"
       [ testCase "multiple stack frames" stackFramesTest
       , testCase "RetBCO waiting for unboxed tuple" stackFramesUnboxedTupleTest
@@ -400,6 +401,50 @@ someExceptionEvaluateTest =
       res <- evaluateAtBreak "e"
       assertException "boom" (evaluateResponseResult res)
       disconnect
+
+-- | Exceptions in the different parts of a custom view's 'Program'. Each runs in
+-- its own session, so that one crash doesn't hide the others.
+debugViewErrorTests :: [TestTree]
+debugViewErrorTests =
+  [ errorCase "valueMethod"  (@==? "V")
+  , errorCase "valueProgram" (@==? "V")
+  , errorCase "valuePure"    (assertException "valuePure" . variableValue)
+  , errorCase "valueAp"      (assertException "valueAp" . variableValue)
+  , errorCase "valueCond"    (@==? "V")
+  , errorCase "valueThunk"   (@==? "thunk")
+  , errorCase "valueUntaken" (@==? "taken")
+  , errorCase "fieldsMethod" genericFields
+  , errorCase "fieldsPure"   genericFields
+  , errorCase "fieldsAp"     genericFields
+  , errorCase "fieldsThunk"  $ \v -> do
+      fs <- expandVar v
+      (fs % "thunk") @==? "1"
+  , errorCase "fieldsTail"   genericFields
+  , errorCase "fieldsLabel"  $ \v -> do
+      [x] <- fetchChildren (variableVariablesReference v)
+      assertException "fieldsLabel" (variableName x)
+      x @==? "1"
+  , errorCase "fieldsValue"  $ \v -> do
+      fs <- expandVar v
+      x <- forceLazy (fs % "x")
+      x @==? "Just"
+      xs <- expandVar x
+      e <- forceLazy (xs % "_1")
+      assertException "fieldsValue" (variableValue e)
+  ]
+  where
+    errorCase name check = testCase name $
+      withTestDAPServer "test/integration/debugview-error" [] $ \test_dir server ->
+        withTestDAPServerClient server $ do
+          hitBreakpointWith (mkLaunchConfig test_dir "Main.hs") 42
+          vars <- fetchModuleVars
+          check =<< forceLazy (vars % name)
+          disconnect
+
+    genericFields v = do
+      v @==? "ok"
+      fs <- expandVar v
+      (fs % "_1") @==? "VarValue"
 
 assertException :: T.Text -> T.Text -> TestDAP ()
 assertException msg v = liftIO $
