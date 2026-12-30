@@ -1,0 +1,25 @@
+#!/bin/sh
+
+# Like test/golden/self-debug-cli/self-debug-cli.no-tmp-dir.external.hdb-test
+# (see there for the mode, cradle and filters), except that the inner debugger
+# also runs a script (inner.stdin, via --debuggee-stdin). The outer breakpoint
+# is in the debugger's own code, which the inner debugger reaches while running
+# a script command (`print`), so the outer debugger must stop there.
+
+yaml_file=hie-self-debug-test.yaml
+
+created_yaml=false
+if [ ! -f "$yaml_file" ]; then
+    printf 'cradle:\n  cabal:\n    component: "all"\n' > "$yaml_file"
+    created_yaml=true;
+fi
+
+$HDB -v0 --cradle-file="$yaml_file" --debuggee-stdin test/golden/self-debug-break/inner.stdin hdb/Main.hs \
+  < test/golden/self-debug-break/self-debug-break.hdb-stdin 2>&1 \
+  | grep -v "BreakFound" \
+  | grep -v "] Compiling" \
+  | grep -v "ld: warning: -U option is redundant when using -undefined dynamic_lookup"
+
+if [ $created_yaml = true ]; then
+    rm "$yaml_file"
+fi

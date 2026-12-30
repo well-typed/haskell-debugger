@@ -1,0 +1,5 @@
+break --name GHC.Debugger.Run.Eval.doEval
+runWith ["cli", "-v", "0", "--cradle-file", "test/golden/self-debug-break/hie.yaml", "test/golden/self-debug-break/Main.hs"]
+print expr
+continue
+exit
