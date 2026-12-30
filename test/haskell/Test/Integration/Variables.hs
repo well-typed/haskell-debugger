@@ -36,6 +36,10 @@ variableTests =
     , testCase "hdv in-memory with text (issue #47e)" hdvTextMemTest
     , testCase "force thunk in IntMap value persists (issue #47f)" thunkIntMapTest
     , testCase "forcing a variable that throws keeps the session (issue #405)" forceThrowsTest
+    , testGroup "SomeException whose message throws (issue #435)"
+      [ testCase "variables" someExceptionVariableTest
+      , testCase "evaluate" someExceptionEvaluateTest
+      ]
     , testGroup "variables from earlier stack frames (issue #160)"
       [ testCase "multiple stack frames" stackFramesTest
       , testCase "RetBCO waiting for unboxed tuple" stackFramesUnboxedTupleTest
@@ -369,6 +373,38 @@ forceThrowsTest =
       res <- evaluateAtBreak "1 + 1"
       liftIO $ assertEqual "evaluate after the exception" "2" (evaluateResponseResult res)
       disconnect
+
+someExceptionVariableTest :: Assertion
+someExceptionVariableTest =
+  withTestDAPServer "test/integration/T435" [] $ \test_dir server ->
+    withTestDAPServerClient server $ do
+      let cfg = mkLaunchConfig test_dir "Main.hs"
+      hitBreakpointWith cfg 9
+      locals <- fetchLocalVars
+      e <- forceLazy (locals % "e")
+      assertException "boom" (variableValue e)
+      eFields <- expandVar e
+      let exc = eFields % "exception"
+      exc @==? "ErrorCall"
+      excFields <- expandVar exc
+      msg <- forceLazy (excFields % "_1")
+      assertException "boom" (variableValue msg)
+      disconnect
+
+someExceptionEvaluateTest :: Assertion
+someExceptionEvaluateTest =
+  withTestDAPServer "test/integration/T435" [] $ \test_dir server ->
+    withTestDAPServerClient server $ do
+      let cfg = mkLaunchConfig test_dir "Main.hs"
+      hitBreakpointWith cfg 9
+      res <- evaluateAtBreak "e"
+      assertException "boom" (evaluateResponseResult res)
+      disconnect
+
+assertException :: T.Text -> T.Text -> TestDAP ()
+assertException msg v = liftIO $
+  assertBool ("Expected the exception " ++ show msg ++ " as the value, but got " ++ show v)
+    (("<exception: " <> msg) `T.isPrefixOf` v)
 
 stackFramesTest :: Assertion
 stackFramesTest = stackFramesTestGen "test/integration/T160"
