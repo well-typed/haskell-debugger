@@ -15,7 +15,6 @@
 module GHC.Debugger.Debuggee where
 
 import System.Process
-import Control.Concurrent
 import Control.Exception
 import Control.Monad
 import Control.Monad.IO.Class
@@ -23,8 +22,6 @@ import Data.Function
 import Data.Maybe
 import Prelude hiding (mod)
 import Network.Socket hiding (Debug)
-import System.Process.Internals (mkProcessHandle)
-import Text.Read (readMaybe)
 import System.Environment (getExecutablePath)
 import Data.Text (Text)
 
@@ -41,12 +38,18 @@ import GHC.Debugger.Session
 
 import Colog.Core as Logger
 
+import System.IO (IOMode(..), openFile, Handle)
+#ifndef mingw32_HOST_OS
+import Control.Concurrent (newMVar)
+import System.Process.Internals (mkProcessHandle)
+import Text.Read (readMaybe)
+import System.IO (hGetLine)
 import GHCi.Message (mkPipeFromHandles)
-import System.IO (hGetLine, IOMode(..), openFile, Handle)
 import qualified GHC.Linker.Loader as Loader
 import GHC.Stack.Annotation
 import GHC.Platform.Ways
 import GHC.Data.FastString.Env (emptyFsEnv)
+#endif
 import GHC.Debugger.Utils.Orphans () -- bring orphan instances to everything which uses `Debugger`
 
 data InterpreterSettings = InterpreterSettings
@@ -145,6 +148,10 @@ mkExternalInterpreterSubProcessSetup std_in std_out std_err putHandles _l dflags
 --
 -- Note: no attempt is made to capture the standard input/output/error.
 extInterpFromListeningSocket :: Socket -> IO Interp
+#ifdef mingw32_HOST_OS
+-- The DAP server disables runInTerminal on Windows (see #199).
+extInterpFromListeningSocket _ = fail "runInTerminal is unsupported on Windows"
+#else
 extInterpFromListeningSocket sock0 = do
   port <- socketPort sock0
   putStrLn $ "Connected to " ++ show port
@@ -190,6 +197,7 @@ extInterpFromListeningSocket sock0 = do
       fs_cache     <- newMVar emptyFsEnv
       return (Interp (ExternalInterp (ExtIServ (ExtInterpState conf s))) loader lookup_cache fs_cache)
       )
+#endif
 
 mkCliInterpreterSettings :: Bool -> Maybe FilePath -> IO InterpreterSettings
 mkCliInterpreterSettings internalInterpreter debuggeeStdin = do
