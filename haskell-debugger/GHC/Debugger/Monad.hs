@@ -31,9 +31,10 @@ import Data.Maybe
 import Prelude hiding (mod)
 #ifdef MIN_VERSION_unix
 import System.Posix.Signals
+import System.Process (getPid)
 #endif
 import qualified Data.List.NonEmpty as NonEmpty
-import System.Process (terminateProcess, interruptProcessGroupOf, getPid, ProcessHandle)
+import System.Process (terminateProcess, interruptProcessGroupOf, ProcessHandle)
 import System.Timeout (timeout)
 import System.IO.Error (isEOFError, isResourceVanishedError)
 import Control.Exception
@@ -74,7 +75,11 @@ import Data.Bifunctor
 import GHC.Debugger.Monad.Type
 import GHC.Debugger.Monad.Load
 import GHCi.Message
+#ifdef mingw32_HOST_OS
+import System.Process (waitForProcess)
+#else
 import Data.Binary.Get
+#endif
 import qualified Data.Text as T
 import Data.IORef
 import GHC.Utils.Panic (panic)
@@ -349,9 +354,11 @@ To get the external interpreter (EI) to shutdown cleanly we adopt this sequence:
 1. Interrupt the EI process.
    - Delivers UserInterrupt to whatever is being evaluated, or gets ignored.
 2. Send `Shutdown`
-3. Check for EOF from EI's Pipe. This is done by reading from it with a 1s timeout.
-   a. If EOF then EI must have closed the pipe while shutting down: success.
-   b. Otherwise, repeat steps 1-3 but send sigKILL if we reach 3.b again.
+3. Wait up to 1s for EI to shut down.
+   a. On Windows, runInTerminal is disabled. We can wait for our child
+      process directly. Reading its pipe can hang even after it exits.
+      On other platforms, wait for EOF on the pipe.
+   b. If the wait times out, repeat steps 1-3 once before forcing EI to exit.
 
 EI sets up signal handlers so that an interrupt is redirected as an
 UserInterrupt exception to its server loop thread. Then two things can happen:
@@ -366,8 +373,8 @@ Note this will not help if the server loop is blocked while delivering the first
 UserInterrupt to the debuggee though, because the throwTo is done without
 unmasking.
 
-The sequence is modified for `terminateDebuggee` to just report the status
-rather signal with `sigKILL` when reaching 3.b again.
+`terminateDebuggee` reports failure after the second timeout without forcing
+EI to exit.
 
 Note [Must explicitly expose module graph units]
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -496,6 +503,11 @@ cleanupInterp l mode = do
             handlePipeException (writePipe pipe (putMessage Shutdown)) $ \() -> do
 
             -- We wrote Shutdown, which does not send a reply.
+#ifdef mingw32_HOST_OS
+            handlePipeException (timeout 1_000_000 (restore $ waitForProcess i.instProcess.interpHandle)) $ \case
+             Nothing -> keepGoing
+             Just _ -> success
+#else
             --
             -- Now we read to see EOF, which should indicate the
             -- interpreter closed the socket and is shutting down.
@@ -509,6 +521,7 @@ cleanupInterp l mode = do
                 -- I don't believe this ever happens, but it would be a success.
                 l <& DebuggerSessionLog Debug (T.pack $ "cleanupInterp: Read bytes: " ++ show bs)
                 success
+#endif
 
 killProcess' :: ProcessHandle -> IO ()
 #ifdef MIN_VERSION_unix
